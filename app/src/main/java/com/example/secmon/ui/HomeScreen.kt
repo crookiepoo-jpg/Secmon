@@ -1,22 +1,29 @@
 package com.example.secmon.ui
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.secmon.AppGraph
+import com.example.secmon.core.fmtTime
 import com.example.secmon.model.ConnState
 import com.example.secmon.model.Connection
+import com.example.secmon.model.Source
 
 // Status colors stay fixed so they never get confused with the green theme.
 val Green = Color(0xFF2ECC71)
@@ -35,16 +42,36 @@ fun ConnState.label() = when (this) {
     ConnState.ENDED -> "ENDED"
 }
 
+private val FILTERS = listOf("ALL", "SHELL", "NET", "BLE/NFC", "OTHER")
+
+private fun matches(c: Connection, f: String) = when (f) {
+    "SHELL" -> c.source in setOf(Source.ADB, Source.TERMUX, Source.SHIZUKU, Source.ROOT, Source.IN_APP)
+    "NET" -> c.source in setOf(Source.VPN_FLOW, Source.WIFI, Source.NET)
+    "BLE/NFC" -> c.source in setOf(Source.BLE, Source.NFC)
+    "OTHER" -> c.source in setOf(Source.SENSOR, Source.APP)
+    else -> true
+}
+
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onRequestPermissions: () -> Unit) {
+    val activity = LocalContext.current as Activity
     val conns by AppGraph.sessions.connections.collectAsState()
+    val scanOn by AppGraph.scanOn.collectAsState()
+    val bridgeOn by AppGraph.bridgeOn.collectAsState()
+    var filter by remember { mutableStateOf("ALL") }
+    var selected by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
+
     fun run() {
         if (input.isBlank()) return
         output = AppGraph.registry.execute(input, AppGraph.consoleSession)
         input = ""
     }
+
+    val shown = conns.filter { matches(it, filter) }
+        .sortedWith(compareByDescending<Connection> { it.flagged && it.endedAt == null }.thenByDescending { it.lastSeen })
+    val sel = conns.firstOrNull { it.id == selected }
 
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
         MatrixRain(Modifier.fillMaxSize())
@@ -52,8 +79,26 @@ fun HomeScreen() {
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)
         ) {
             Text("> SECMON_", style = MaterialTheme.typography.titleLarge, color = Mx.Phosphor)
-            Text("connection monitor", fontSize = 12.sp, color = Mx.Dim)
-            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = {
+                        if (!scanOn) onRequestPermissions()
+                        AppGraph.setScan(activity, !scanOn)
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text(if (scanOn) "[scan:ON]" else "[scan:off]", color = if (scanOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
+                TextButton(
+                    onClick = {
+                        AppGraph.setBridge(!bridgeOn)
+                        output = if (!bridgeOn) "Bridge on at 127.0.0.1:47821. Run 'cli token' here for the token." else "Bridge off."
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text(if (bridgeOn) "[bridge:ON]" else "[bridge:off]", color = if (bridgeOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
+                TextButton(
+                    onClick = { AppGraph.audit(); output = "Audit started. New findings will appear in the list." },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[audit]", color = Mx.Dim, fontSize = 12.sp) }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConnState.entries.forEach { st ->
@@ -61,7 +106,7 @@ fun HomeScreen() {
                         Modifier.weight(1f)
                             .background(Mx.Panel.copy(alpha = 0.9f))
                             .border(1.dp, st.color())
-                            .padding(10.dp)
+                            .padding(8.dp)
                     ) {
                         Text(st.label(), fontSize = 10.sp, color = st.color())
                         Text("${conns.count { it.state == st }}", style = MaterialTheme.typography.titleLarge, color = st.color())
@@ -69,8 +114,16 @@ fun HomeScreen() {
                 }
             }
 
-            LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
-                items(conns.sortedByDescending { it.startedAt }, key = { it.id }) { ConnRow(it) }
+            Row {
+                FILTERS.forEach { f ->
+                    TextButton(onClick = { filter = f }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(f, color = if (filter == f) Mx.Phosphor else Mx.Dim, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            LazyColumn(Modifier.weight(1f)) {
+                items(shown, key = { it.id }) { ConnRow(it) { selected = it.id } }
             }
 
             if (output.isNotEmpty()) {
@@ -78,7 +131,8 @@ fun HomeScreen() {
                     output,
                     fontSize = 12.sp,
                     color = Mx.Phosphor,
-                    modifier = Modifier.fillMaxWidth().background(Mx.Panel.copy(alpha = 0.92f)).padding(8.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)
+                        .background(Mx.Panel.copy(alpha = 0.92f)).verticalScroll(rememberScrollState()).padding(8.dp)
                 )
             }
             OutlinedTextField(
@@ -104,13 +158,55 @@ fun HomeScreen() {
             )
         }
     }
+
+    if (sel != null) {
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            containerColor = Mx.Panel,
+            title = { Text("${sel.source} · ${sel.peer}", color = Mx.Phosphor, fontSize = 15.sp) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("state: ${sel.state.label()}", color = sel.state.color(), fontSize = 12.sp)
+                    sel.flagReason?.let { Text("! $it", color = Mx.Amber, fontSize = 12.sp) }
+                    Text("started: ${fmtTime(sel.startedAt)}", color = Mx.Dim, fontSize = 12.sp)
+                    Text("last seen: ${fmtTime(sel.lastSeen)}", color = Mx.Dim, fontSize = 12.sp)
+                    Text("accesses: ${sel.accessCount}", color = Mx.Dim, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    sel.details.forEach { (k, v) -> Text("$k: $v", color = Mx.Phosphor, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                Row {
+                    if (!sel.approved && sel.endedAt == null) {
+                        TextButton(onClick = { AppGraph.sessions.approve(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("[approve]", color = Mx.Phosphor, fontSize = 12.sp)
+                        }
+                    }
+                    if (sel.endedAt == null) {
+                        TextButton(onClick = { AppGraph.sessions.end(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("[end]", color = Mx.Amber, fontSize = 12.sp)
+                        }
+                    }
+                    TextButton(onClick = { AppGraph.sessions.block(sel.id); selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text("[block]", color = Red, fontSize = 12.sp)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("[close]", color = Mx.Dim, fontSize = 12.sp)
+                }
+            }
+        )
+    }
 }
 
 @Composable
-fun ConnRow(c: Connection) {
+fun ConnRow(c: Connection, onOpen: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(
-            Modifier.fillMaxWidth().background(Mx.Panel.copy(alpha = 0.9f)).padding(10.dp),
+            Modifier.fillMaxWidth().clickable { onOpen() }
+                .background(Mx.Panel.copy(alpha = 0.9f)).padding(10.dp),
             verticalAlignment = Alignment.Top
         ) {
             Box(Modifier.padding(top = 4.dp).size(10.dp).clip(CircleShape).background(c.state.color()))
@@ -121,7 +217,7 @@ fun ConnRow(c: Connection) {
                 c.flagReason?.let { Text("! $it", fontSize = 11.sp, color = Mx.Amber) }
             }
             if (c.endedAt == null && !c.approved) {
-                TextButton(onClick = { AppGraph.sessions.approve(c.id) }) {
+                TextButton(onClick = { com.example.secmon.AppGraph.sessions.approve(c.id) }) {
                     Text("[approve]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
             }

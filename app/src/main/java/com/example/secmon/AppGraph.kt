@@ -1,25 +1,89 @@
 package com.example.secmon
 
+import android.app.Activity
 import android.content.Context
 import com.example.secmon.cli.*
 import com.example.secmon.core.SessionManager
+import com.example.secmon.detect.AppAuditor
 import com.example.secmon.detect.IntegrityChecker
+import com.example.secmon.detect.NetAuditor
 import com.example.secmon.model.Source
+import com.example.secmon.scan.NfcWatcher
+import com.example.secmon.scan.SignalScanner
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.concurrent.thread
 
 object AppGraph {
     val sessions = SessionManager()
     lateinit var registry: CommandRegistry
     lateinit var consoleSession: String
+    lateinit var scanner: SignalScanner
+    lateinit var nfc: NfcWatcher
+    lateinit var cli: CliServer
+    private lateinit var net: NetAuditor
+    private lateinit var apps: AppAuditor
+
+    val scanOn = MutableStateFlow(false)
+    val bridgeOn = MutableStateFlow(false)
 
     fun init(ctx: Context) {
         if (::registry.isInitialized) return
-        registry = CommandRegistry(sessions).apply {
+        scanner = SignalScanner(ctx, sessions)
+        nfc = NfcWatcher(sessions)
+        net = NetAuditor(ctx)
+        apps = AppAuditor(ctx)
+        registry = CommandRegistry(sessions)
+        cli = CliServer(ctx, sessions, registry)
+        registry.apply {
             register(IntegrityCheckCmd(ctx)); register(NetStatusCmd(ctx))
             register(ConnListCmd(sessions)); register(ConnApproveCmd(sessions))
+            register(ConnShowCmd(sessions)); register(ConnEndCmd(sessions)); register(ConnBlockCmd(sessions))
+            register(ScanStatusCmd(sessions)); register(NetAuditCmd(net)); register(PermsAuditCmd(apps))
+            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli))
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")
         IntegrityChecker(ctx).run().filter { it.value }.forEach { (k, _) ->
-            sessions.open(if (k == "adb_enabled") Source.ADB else Source.ROOT, k, flagReason = k)
+            sessions.open(if (k.startsWith("adb") || k == "developer_options_on") Source.ADB else Source.ROOT, k, flagReason = k)
         }
+        audit()
+    }
+
+    /** Re-runs the network and app audits and mirrors their findings into the connection list. */
+    fun audit() {
+        thread(isDaemon = true) {
+            runCatching {
+                val netFindings = net.run().filter { it.suspicious }
+                netFindings.forEach { f ->
+                    if (sessions.findActive(Source.NET, f.key) == null)
+                        sessions.open(Source.NET, f.key, f.detail, mapOf("check" to f.key, "detail" to f.detail))
+                }
+                sessions.endMissing(Source.NET, netFindings.map { it.key }.toSet())
+            }
+            runCatching {
+                val appFindings = apps.run().filter { it.highRisk }
+                appFindings.forEach { f ->
+                    if (sessions.findActive(Source.APP, f.label) == null)
+                        sessions.open(
+                            Source.APP, f.label, f.issues.joinToString("; "),
+                            mapOf("package" to f.pkg, "issues" to f.issues.joinToString("; "))
+                        )
+                }
+                sessions.endMissing(Source.APP, appFindings.map { it.label }.toSet())
+            }
+        }
+    }
+
+    fun setScan(activity: Activity, on: Boolean) {
+        if (on) {
+            scanner.start(); nfc.enable(activity)
+        } else {
+            scanner.stop(); nfc.disable(activity)
+        }
+        scanOn.value = on
+    }
+
+    fun setBridge(on: Boolean) {
+        if (on) cli.start() else cli.stop()
+        bridgeOn.value = cli.running
     }
 }
