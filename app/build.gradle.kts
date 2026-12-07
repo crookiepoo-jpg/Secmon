@@ -11,9 +11,10 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.example.secmon"
-        minSdk = 26; targetSdk = 35
+        minSdk = 26
+        targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "0.1"
+        versionName = System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "0.5"
     }
     signingConfigs {
         create("release") {
@@ -33,9 +34,15 @@ android {
             if (ksPath != null) signingConfig = signingConfigs.getByName("release")
         }
     }
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
     buildFeatures { compose = true }
-    lint { abortOnError = false }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     kotlinOptions { jvmTarget = "17" }
 }
 

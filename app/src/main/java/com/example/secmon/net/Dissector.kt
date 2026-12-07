@@ -94,7 +94,14 @@ object Dissector {
     }
 
     private fun qtype(t: Int) = when (t) {
-        1 -> "A"; 28 -> "AAAA"; 5 -> "CNAME"; 15 -> "MX"; 16 -> "TXT"; 65 -> "HTTPS"; 2 -> "NS"; else -> "type$t"
+        1 -> "A"
+        28 -> "AAAA"
+        5 -> "CNAME"
+        15 -> "MX"
+        16 -> "TXT"
+        65 -> "HTTPS"
+        2 -> "NS"
+        else -> "type$t"
     }
 
     fun isPrivate(ip: String): Boolean {
