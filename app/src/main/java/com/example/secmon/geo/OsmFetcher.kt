@@ -33,23 +33,53 @@ object OsmFetcher {
             ");out geom;"
     }
 
+    /** Parses a server reply, rejecting error pages and server-side runtime errors so they are never cached. */
+    private fun parseChecked(text: String): List<Feature> {
+        val t = text.trimStart()
+        if (!t.startsWith("{")) {
+            val msg = t.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim().take(140)
+            throw IOException("map server sent an error page: $msg")
+        }
+        val remark = JSONObject(t).optString("remark", "")
+        if (remark.contains("error", true) || remark.contains("timed out", true) || remark.contains("out of memory", true)) {
+            throw IOException("map server: ${remark.take(120)}")
+        }
+        return parse(t)
+    }
+
     fun fetch(ctx: Context, lat: Double, lon: Double, r: Int): MapData {
         val dir = File(ctx.cacheDir, "osm").apply { mkdirs() }
         val key = "${Math.round(lat * 1200)}_${Math.round(lon * 1200)}_$r.json"
         val f = File(dir, key)
         val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 7L * 24 * 3600 * 1000
-        if (fresh) return MapData(parse(f.readText()), "saved copy", lat, lon, r)
-        var err: Exception? = null
-        for (ep in endpoints) {
+        if (fresh) {
             try {
-                val text = post(ep, query(lat, lon, r))
-                f.writeText(text)
-                return MapData(parse(text), "live", lat, lon, r)
+                return MapData(parseChecked(f.readText()), "saved copy", lat, lon, r)
             } catch (e: Exception) {
-                err = e
+                f.delete()
             }
         }
-        if (f.exists()) return MapData(parse(f.readText()), "offline, older copy", lat, lon, r)
+        var err: Exception? = null
+        for (ep in endpoints) {
+            for (attempt in 1..2) {
+                try {
+                    val text = post(ep, query(lat, lon, r))
+                    val feats = parseChecked(text)
+                    f.writeText(text)
+                    return MapData(feats, "live", lat, lon, r)
+                } catch (e: Exception) {
+                    err = e
+                    Thread.sleep(1500)
+                }
+            }
+        }
+        if (f.exists()) {
+            try {
+                return MapData(parseChecked(f.readText()), "offline, older copy", lat, lon, r)
+            } catch (e: Exception) {
+                f.delete()
+            }
+        }
         throw IOException(err?.message ?: "no connection")
     }
 
