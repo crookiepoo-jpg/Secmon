@@ -30,6 +30,7 @@ object AppGraph {
 
     fun init(ctx: Context) {
         if (::registry.isInitialized) return
+        sessions.attach(ctx)
         scanner = SignalScanner(ctx, sessions)
         nfc = NfcWatcher(sessions)
         net = NetAuditor(ctx)

@@ -54,11 +54,23 @@ class NetWatcher(private val ctx: Context, private val sessions: SessionManager)
     private fun snapshot(): Snap {
         var best: Network? = null
         var bestCaps: NetworkCapabilities? = null
-        for (n in cm.allNetworks) {
-            val c = cm.getNetworkCapabilities(n) ?: continue
-            if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-            if (!c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
-            if (best == null || c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) { best = n; bestCaps = c }
+        val act = cm.activeNetwork
+        val actCaps = act?.let { cm.getNetworkCapabilities(it) }
+        if (act != null && actCaps != null && !actCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            best = act; bestCaps = actCaps
+        } else {
+            var rank = -1
+            for (n in cm.allNetworks) {
+                val c = cm.getNetworkCapabilities(n) ?: continue
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                if (!c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+                val r = when {
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 3
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 2
+                    else -> 1
+                }
+                if (r > rank) { rank = r; best = n; bestCaps = c }
+            }
         }
         val net = best ?: return Snap()
         val caps = bestCaps ?: return Snap()
@@ -103,7 +115,7 @@ class NetWatcher(private val ctx: Context, private val sessions: SessionManager)
         val s = runCatching { snapshot() }.getOrDefault(Snap())
         val key = "${s.kind}|${s.name}|${s.bssid}|${s.gateway}|${s.ip}"
         if (key == curKey) {
-            _state.value = s
+            _state.value = s.copy(verdict = _state.value.verdict)
             currentId?.let { sessions.touch(it) }
             return
         }

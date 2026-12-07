@@ -43,11 +43,12 @@ fun ConnState.label() = when (this) {
     ConnState.ENDED -> "ENDED"
 }
 
-private val FILTERS = listOf("ALL", "SHELL", "NET", "BLE/NFC", "OTHER")
+private val FILTERS = listOf("ALL", "SHELL", "NET", "MY NETS", "BLE/NFC", "OTHER")
 
 private fun matches(c: Connection, f: String) = when (f) {
     "SHELL" -> c.source in setOf(Source.ADB, Source.TERMUX, Source.SHIZUKU, Source.ROOT, Source.IN_APP)
     "NET" -> c.source in setOf(Source.VPN_FLOW, Source.WIFI, Source.NET)
+    "MY NETS" -> c.source == Source.WIFI && c.details.containsKey("verdict")
     "BLE/NFC" -> c.source in setOf(Source.BLE, Source.NFC)
     "OTHER" -> c.source in setOf(Source.SENSOR, Source.APP)
     else -> true
@@ -106,8 +107,11 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
                 ) { Text("[audit]", color = Mx.Dim, fontSize = 12.sp) }
             }
 
+            val netConn = conns.firstOrNull { it.id == AppGraph.netWatch.currentId }
+            val netApproved = netConn?.approved == true
             val netColor = when {
                 netSnap.kind == "NONE" -> Red
+                netApproved -> Blue
                 netSnap.verdict.contains("NEW gateway") -> Mx.Amber
                 netSnap.verdict.startsWith("first") -> Mx.Amber
                 else -> Mx.Phosphor
@@ -130,6 +134,17 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
                         "ip ${netSnap.ip}  gw ${netSnap.gateway}  dns ${netSnap.dns.joinToString()}",
                         fontSize = 10.sp, color = Mx.Dim
                     )
+                    netConn?.let { nc ->
+                        TextButton(
+                            onClick = { if (nc.approved) AppGraph.sessions.forget(nc.id) else AppGraph.sessions.approve(nc.id) },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text(
+                                if (nc.approved) "[approved network ✓ tap to forget]" else "[approve this network]",
+                                color = if (nc.approved) Blue else Mx.Phosphor, fontSize = 11.sp
+                            )
+                        }
+                    }
                 }
             }
 
@@ -215,6 +230,11 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
                     if (!sel.approved && sel.endedAt == null) {
                         TextButton(onClick = { AppGraph.sessions.approve(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[approve]", color = Mx.Phosphor, fontSize = 12.sp)
+                        }
+                    }
+                    if (sel.approved) {
+                        TextButton(onClick = { AppGraph.sessions.forget(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("[forget]", color = Mx.Dim, fontSize = 12.sp)
                         }
                     }
                     if (sel.endedAt == null) {

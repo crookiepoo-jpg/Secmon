@@ -12,7 +12,7 @@ cleanup() {
   ls -t $D/secmon-*.pcap 2>/dev/null | tail -n +2 | xargs -r rm -v
 }
 push() {
-  for i in 1 2 3; do git push -q && return 0; echo "push failed ($i/3), retrying..."; sleep $((i*5)); done
+  for i in 1 2 3; do git push --progress && return 0; echo "push failed ($i/3), retrying..."; sleep $((i*5)); done
   return 1
 }
 runid() {
@@ -28,26 +28,49 @@ runid() {
   return 1
 }
 
+step() { printf '\n\033[1;32m[%s]\033[0m %s\n' "$1" "$2"; }
+notify() { command -v termux-notification >/dev/null && termux-notification -t "SecMon build" -c "$1" 2>/dev/null; }
+
+# Live progress: prints elapsed time, steps done and the step running now.
+watch_run() {
+  local id=$1 t0=$(date +%s) line st dn tot cur
+  while :; do
+    line=$(gh run view "$id" --json status,jobs -q '.status + "|" + ([.jobs[0].steps[]? | select(.status=="completed")] | length | tostring) + "|" + ([.jobs[0].steps[]?] | length | tostring) + "|" + (([.jobs[0].steps[]? | select(.status=="in_progress") | .name][0]) // "queued")' 2>/dev/null)
+    IFS='|' read -r st dn tot cur <<< "$line"
+    now=$(( $(date +%s) - t0 ))
+    printf '\r\033[K  %02d:%02d  steps %s/%s  >> %s' $((now/60)) $((now%60)) "${dn:-0}" "${tot:-?}" "${cur:-waiting}"
+    [ "$st" = completed ] && break
+    sleep 5
+  done
+  echo
+  [ "$(gh run view "$id" --json conclusion -q .conclusion 2>/dev/null)" = success ]
+}
+
 ZIP=$(ls -v $D/secmon-v*.zip 2>/dev/null | tail -1)
 if [ -n "$ZIP" ]; then
-  VER=$(basename "$ZIP" .zip); echo "Applying $VER"
+  VER=$(basename "$ZIP" .zip); step "1/4" "Unpacking $VER"
   unzip -qo "$ZIP" || { echo "unzip failed"; exit 1; }
 else
   VER="retry"; echo "No zip found. Rebuilding current code."
 fi
 
+step "2/4" "Committing"
 git add -A
-if git commit -qm "$VER"; then NEW=1; else NEW=0; fi
+if git commit -qm "$VER"; then NEW=1; git show --stat --format='  %h %s' HEAD | tail -n 12; else NEW=0; echo "  nothing changed, rebuilding current code"; fi
+step "3/4" "Pushing to GitHub"
 push || { echo "Push failed 3 times. Check: gh auth status"; exit 1; }
 if [ "$NEW" = 0 ]; then gh workflow run build.yml >/dev/null 2>&1; sleep 10; fi
 
+step "4/4" "Building on GitHub (up to $MAX attempts)"
 for n in $(seq 1 $MAX); do
-  echo "== Build attempt $n/$MAX =="
+  echo "-- attempt $n/$MAX --"
   runid || { echo "No build started."; exit 1; }
-  if gh run watch "$ID" --exit-status >/dev/null 2>&1; then
-    echo "BUILD PASSED. Get it: Actions > run $ID > Artifacts"
-    cleanup; exit 0
+  echo "  run $ID  $(gh run view "$ID" --json url -q .url 2>/dev/null)"
+  if watch_run "$ID"; then
+    printf '\033[1;32mBUILD PASSED\033[0m  Get it: Actions > run %s > Artifacts\n' "$ID"
+    notify "Build passed"; cleanup; exit 0
   fi
+  printf '\033[1;31mBUILD FAILED\033[0m, reading the log...\n'; notify "Build failed"
   gh run view "$ID" --log-failed 2>&1 | sed -E 's/^[^\t]+\t[^\t]+\t[^ ]+ //' > /tmp/fail.log
 
   if grep -qE "(^|[[:space:]])e: " /tmp/fail.log; then
