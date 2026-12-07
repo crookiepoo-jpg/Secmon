@@ -60,6 +60,8 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
     val scanOn by AppGraph.scanOn.collectAsState()
     val bridgeOn by AppGraph.bridgeOn.collectAsState()
     var filter by remember { mutableStateOf("ALL") }
+    var stateFilter by remember { mutableStateOf<ConnState?>(null) }
+    val netSnap by AppGraph.netWatch.state.collectAsState()
     var selected by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
@@ -70,7 +72,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
         input = ""
     }
 
-    val shown = conns.filter { matches(it, filter) }
+    val shown = conns.filter { matches(it, filter) && (stateFilter == null || it.state == stateFilter) }
         .sortedWith(compareByDescending<Connection> { it.flagged && it.endedAt == null }.thenByDescending { it.lastSeen })
     val sel = conns.firstOrNull { it.id == selected }
 
@@ -104,15 +106,44 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
                 ) { Text("[audit]", color = Mx.Dim, fontSize = 12.sp) }
             }
 
+            val netColor = when {
+                netSnap.kind == "NONE" -> Red
+                netSnap.verdict.contains("NEW gateway") -> Mx.Amber
+                netSnap.verdict.startsWith("first") -> Mx.Amber
+                else -> Mx.Phosphor
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                    .clickable { AppGraph.netWatch.currentId?.let { selected = it } }
+                    .background(Mx.Panel.copy(alpha = 0.9f)).border(1.dp, netColor).padding(8.dp)
+            ) {
+                Text(
+                    "NETWORK  ${netSnap.kind} · ${netSnap.name}",
+                    fontSize = 12.sp, color = netColor
+                )
+                if (netSnap.kind != "NONE") {
+                    Text(
+                        "${netSnap.verdict}${if (netSnap.vpn) " · vpn" else ""}${if (!netSnap.validated) " · unverified" else ""}",
+                        fontSize = 11.sp, color = Mx.Dim
+                    )
+                    Text(
+                        "ip ${netSnap.ip}  gw ${netSnap.gateway}  dns ${netSnap.dns.joinToString()}",
+                        fontSize = 10.sp, color = Mx.Dim
+                    )
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConnState.entries.forEach { st ->
+                    val on = stateFilter == st
                     Column(
                         Modifier.weight(1f)
-                            .background(Mx.Panel.copy(alpha = 0.9f))
+                            .clickable { stateFilter = if (on) null else st }
+                            .background(if (on) st.color().copy(alpha = 0.25f) else Mx.Panel.copy(alpha = 0.9f))
                             .border(1.dp, st.color())
                             .padding(8.dp)
                     ) {
-                        Text(st.label(), fontSize = 10.sp, color = st.color())
+                        Text(if (on) "${st.label()} ✓" else st.label(), fontSize = 10.sp, color = st.color())
                         Text("${conns.count { it.state == st }}", style = MaterialTheme.typography.titleLarge, color = st.color())
                     }
                 }

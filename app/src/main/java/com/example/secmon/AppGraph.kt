@@ -7,6 +7,7 @@ import com.example.secmon.core.SessionManager
 import com.example.secmon.detect.AppAuditor
 import com.example.secmon.detect.IntegrityChecker
 import com.example.secmon.detect.NetAuditor
+import com.example.secmon.detect.NetWatcher
 import com.example.secmon.model.Source
 import com.example.secmon.scan.NfcWatcher
 import com.example.secmon.scan.SignalScanner
@@ -20,6 +21,7 @@ object AppGraph {
     lateinit var scanner: SignalScanner
     lateinit var nfc: NfcWatcher
     lateinit var cli: CliServer
+    lateinit var netWatch: NetWatcher
     private lateinit var net: NetAuditor
     private lateinit var apps: AppAuditor
 
@@ -31,6 +33,7 @@ object AppGraph {
         scanner = SignalScanner(ctx, sessions)
         nfc = NfcWatcher(sessions)
         net = NetAuditor(ctx)
+        netWatch = NetWatcher(ctx, sessions).also { it.start() }
         apps = AppAuditor(ctx)
         registry = CommandRegistry(sessions)
         cli = CliServer(ctx, sessions, registry)

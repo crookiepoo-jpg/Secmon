@@ -78,19 +78,18 @@ private fun hexdump(b: ByteArray, max: Int = 256): String {
     var i = 0
     while (i < n) {
         sb.append("%04x  ".format(i))
-        for (j in 0 until 16) {
+        for (j in 0 until 8) {
             if (i + j < n) sb.append("%02x ".format(b[i + j].toInt() and 0xFF)) else sb.append("   ")
-            if (j == 7) sb.append(' ')
         }
         sb.append(' ')
-        for (j in 0 until 16) {
+        for (j in 0 until 8) {
             if (i + j < n) {
                 val c = b[i + j].toInt() and 0xFF
                 sb.append(if (c in 32..126) c.toChar() else '.')
             }
         }
         sb.append('\n')
-        i += 16
+        i += 8
     }
     return sb.toString()
 }
