@@ -36,7 +36,13 @@ class SessionManager {
         details: Map<String, String> = emptyMap()
     ): String {
         val c = Connection(UUID.randomUUID().toString().take(8), source, peer, flagReason = flagReason, details = details)
-        _connections.update { it + c }
+        _connections.update { list ->
+            val all = list + c
+            if (all.size <= 600) all else {
+                var drop = all.size - 600
+                all.filter { if (drop > 0 && it.endedAt != null) { drop--; false } else true }
+            }
+        }
         return c.id
     }
 

@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -53,7 +54,7 @@ private fun matches(c: Connection, f: String) = when (f) {
 }
 
 @Composable
-fun HomeScreen(onRequestPermissions: () -> Unit) {
+fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
     val activity = LocalContext.current as Activity
     val conns by AppGraph.sessions.connections.collectAsState()
     val scanOn by AppGraph.scanOn.collectAsState()
@@ -79,7 +80,10 @@ fun HomeScreen(onRequestPermissions: () -> Unit) {
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)
         ) {
             Text("> SECMON_", style = MaterialTheme.typography.titleLarge, color = Mx.Phosphor)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onOpenSniffer, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("[sniffer]", color = Mx.Phosphor, fontSize = 12.sp)
+                }
                 TextButton(
                     onClick = {
                         if (!scanOn) onRequestPermissions()

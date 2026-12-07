@@ -1,10 +1,19 @@
 package com.example.secmon.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.secmon.AppGraph
+import com.example.secmon.net.SnifferVpnService
 
 class MainActivity : ComponentActivity() {
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -15,12 +24,42 @@ class MainActivity : ComponentActivity() {
         AppGraph.audit()
     }
 
+    private val vpnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) startCapture()
+    }
+
+    private fun requestCapture() {
+        val i = VpnService.prepare(this)
+        if (i != null) vpnLauncher.launch(i) else startCapture()
+    }
+
+    private fun startCapture() {
+        startService(Intent(this, SnifferVpnService::class.java).setAction(SnifferVpnService.ACTION_START))
+    }
+
+    private fun stopCapture() {
+        startService(Intent(this, SnifferVpnService::class.java).setAction(SnifferVpnService.ACTION_STOP))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppGraph.init(applicationContext)
         setContent {
             MatrixTheme {
-                HomeScreen(onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) })
+                var page by remember { mutableStateOf("home") }
+                BackHandler(enabled = page != "home") { page = "home" }
+                if (page == "home") {
+                    HomeScreen(
+                        onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) },
+                        onOpenSniffer = { page = "sniffer" }
+                    )
+                } else {
+                    SnifferScreen(
+                        onBack = { page = "home" },
+                        onStart = { requestCapture() },
+                        onStop = { stopCapture() }
+                    )
+                }
             }
         }
     }

@@ -38,6 +38,7 @@ object AppGraph {
             register(IntegrityCheckCmd(ctx)); register(NetStatusCmd(ctx))
             register(ConnListCmd(sessions)); register(ConnApproveCmd(sessions))
             register(ConnShowCmd(sessions)); register(ConnEndCmd(sessions)); register(ConnBlockCmd(sessions))
+            register(SniffStatusCmd()); register(SniffDnsCmd()); register(SniffAppsCmd())
             register(ScanStatusCmd(sessions)); register(NetAuditCmd(net)); register(PermsAuditCmd(apps))
             register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli))
         }
