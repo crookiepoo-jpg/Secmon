@@ -1,0 +1,2 @@
+-keep class com.example.secmon.cli.** { *; }
+-keepclassmembers class * implements com.example.secmon.cli.Command { *; }
