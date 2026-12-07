@@ -1,4 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
+export GH_PAGER=cat
 # Run a copy of this file (cp ~/secmon/scripts/ship.sh ~/ship.sh) so unzipping never overwrites the running script.
 cd ~/secmon || exit 1
 D=~/storage/downloads
@@ -71,19 +72,19 @@ for n in $(seq 1 $MAX); do
     notify "Build passed"; cleanup; exit 0
   fi
   printf '\033[1;31mBUILD FAILED\033[0m, reading the log...\n'; notify "Build failed"
-  gh run view "$ID" --log-failed 2>&1 | sed -E 's/^[^\t]+\t[^\t]+\t[^ ]+ //' > /tmp/fail.log
+  gh run view "$ID" --log-failed 2>&1 | sed -E 's/^[^\t]+\t[^\t]+\t[^ ]+ //' > $HOME/.secmon-fail.log
 
-  if grep -qE "(^|[[:space:]])e: " /tmp/fail.log; then
-    grep -E "(^|[[:space:]])e: |What went wrong" -A2 /tmp/fail.log | head -80 > $ERR
+  if grep -qE "(^|[[:space:]])e: " $HOME/.secmon-fail.log; then
+    grep -E "(^|[[:space:]])e: |What went wrong" -A2 $HOME/.secmon-fail.log | head -80 > $ERR
     echo "Kotlin errors (saved to $ERR):"; head -30 $ERR
     command -v termux-clipboard-set >/dev/null && termux-clipboard-set < $ERR && echo "Copied to clipboard. Paste it to Claude."
     exit 2
   fi
 
   CH=0
-  if grep -q "useAndroidX" /tmp/fail.log && ! grep -q useAndroidX gradle.properties 2>/dev/null; then
+  if grep -q "useAndroidX" $HOME/.secmon-fail.log && ! grep -q useAndroidX gradle.properties 2>/dev/null; then
     echo 'android.useAndroidX=true' >> gradle.properties; CH=1; fi
-  if grep -qE "OutOfMemory|Java heap" /tmp/fail.log; then
+  if grep -qE "OutOfMemory|Java heap" $HOME/.secmon-fail.log; then
     sed -i 's/-Xmx[0-9]*g/-Xmx4g/' gradle.properties; CH=1; fi
   if [ "$CH" = 1 ]; then
     echo "Applied a known fix. Pushing..."
@@ -91,14 +92,14 @@ for n in $(seq 1 $MAX); do
     NEW=1; continue
   fi
 
-  if grep -qiE "Could not (resolve|GET|HEAD)|timed out|Connection reset|Temporary failure|50[23] " /tmp/fail.log; then
+  if grep -qiE "Could not (resolve|GET|HEAD)|timed out|Connection reset|Temporary failure|50[23] " $HOME/.secmon-fail.log; then
     echo "Looks like a network hiccup. Rebuilding..."
     gh workflow run build.yml >/dev/null 2>&1; sleep 10; NEW=0; continue
   fi
 
-  tail -40 /tmp/fail.log > $ERR
+  tail -40 $HOME/.secmon-fail.log > $ERR
   echo "Unknown failure. Last lines saved to $ERR:"; tail -15 $ERR
   command -v termux-clipboard-set >/dev/null && termux-clipboard-set < $ERR && echo "Copied to clipboard."
   exit 3
 done
-echo "Still failing after $MAX attempts. See /tmp/fail.log"; exit 1
+echo "Still failing after $MAX attempts. See $HOME/.secmon-fail.log"; exit 1
