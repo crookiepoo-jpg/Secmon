@@ -5,6 +5,8 @@ import android.content.Context
 import com.example.secmon.cli.*
 import com.example.secmon.core.SessionManager
 import com.example.secmon.detect.AppAuditor
+import com.example.secmon.geo.LocationTracker
+import com.example.secmon.geo.Sightings
 import com.example.secmon.detect.IntegrityChecker
 import com.example.secmon.detect.NetAuditor
 import com.example.secmon.detect.NetWatcher
@@ -31,6 +33,8 @@ object AppGraph {
     fun init(ctx: Context) {
         if (::registry.isInitialized) return
         sessions.attach(ctx)
+        Sightings.attach(ctx)
+        LocationTracker.start(ctx)
         scanner = SignalScanner(ctx, sessions)
         nfc = NfcWatcher(sessions)
         net = NetAuditor(ctx)

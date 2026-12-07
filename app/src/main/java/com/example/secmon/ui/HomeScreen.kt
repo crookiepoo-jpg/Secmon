@@ -55,7 +55,7 @@ private fun matches(c: Connection, f: String) = when (f) {
 }
 
 @Composable
-fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
+fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOpenMap: () -> Unit) {
     val activity = LocalContext.current as Activity
     val conns by AppGraph.sessions.connections.collectAsState()
     val scanOn by AppGraph.scanOn.collectAsState()
@@ -86,6 +86,9 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit) {
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onOpenSniffer, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[sniffer]", color = Mx.Phosphor, fontSize = 12.sp)
+                }
+                TextButton(onClick = onOpenMap, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("[map]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
                 TextButton(
                     onClick = {

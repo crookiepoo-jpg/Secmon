@@ -17,6 +17,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.example.secmon.core.SessionManager
+import com.example.secmon.geo.CellReader
+import com.example.secmon.geo.Sightings
 import com.example.secmon.core.fmtTime
 import com.example.secmon.model.Source
 import java.util.concurrent.ConcurrentHashMap
@@ -136,6 +138,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
             "first seen" to fmtTime(first),
             "last seen" to fmtTime(now)
         )
+        Sightings.record("BLE", addr, name.ifEmpty { addr }, r.rssi, tracker != null)
         val id = live(bleIds, addr)
         if (id == null) {
             bleFirst[addr] = now
@@ -156,6 +159,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
         override fun run() {
             if (!running) return
             scanWifi()
+            CellReader.read(ctx)
             sessions.endStale(Source.BLE, 60_000)
             sessions.endStale(Source.WIFI, 45_000)
             main.postDelayed(this, 12_000)
@@ -194,6 +198,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
                 "frequency" to "${r.frequency} MHz",
                 "security" to r.capabilities.orEmpty()
             )
+            Sightings.record("WIFI", bssid, label, r.level, twin)
             val id = live(wifiIds, bssid)
             val reason = if (twin) "possible evil twin: open copy of a secured network name" else null
             if (id == null) {

@@ -1,0 +1,130 @@
+package com.example.secmon.geo
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+
+/** Downloads street, building and landmark data from OpenStreetMap (Overpass API) and keeps a copy for offline use. */
+object OsmFetcher {
+    class Feature(val kind: String, val sub: String, val name: String, val info: String, val pts: DoubleArray)
+    class MapData(val features: List<Feature>, val source: String, val lat0: Double, val lon0: Double, val radius: Int)
+
+    private val endpoints = listOf(
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter"
+    )
+
+    private fun query(lat: Double, lon: Double, r: Int): String {
+        val a = "(around:$r,${String.format(Locale.US, "%.6f", lat)},${String.format(Locale.US, "%.6f", lon)})"
+        return "[out:json][timeout:25];(" +
+            "way[\"highway\"]$a;way[\"building\"]$a;way[\"waterway\"]$a;way[\"natural\"=\"water\"]$a;" +
+            "way[\"leisure\"~\"park|garden|pitch|playground|golf_course\"]$a;" +
+            "way[\"landuse\"~\"grass|recreation_ground|forest|meadow|basin|reservoir\"]$a;" +
+            "way[\"power\"~\"line|minor_line\"]$a;way[\"railway\"~\"rail|tram|light_rail|subway\"]$a;" +
+            "node[\"man_made\"~\"surveillance|mast|tower|antenna|communications_tower\"]$a;" +
+            "node[\"tower:type\"=\"communication\"]$a;" +
+            "node[\"highway\"~\"traffic_signals|bus_stop\"]$a;" +
+            "node[\"amenity\"]$a;node[\"shop\"]$a;node[\"emergency\"]$a;" +
+            ");out geom;"
+    }
+
+    fun fetch(ctx: Context, lat: Double, lon: Double, r: Int): MapData {
+        val dir = File(ctx.cacheDir, "osm").apply { mkdirs() }
+        val key = "${Math.round(lat * 1200)}_${Math.round(lon * 1200)}_$r.json"
+        val f = File(dir, key)
+        val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 7L * 24 * 3600 * 1000
+        if (fresh) return MapData(parse(f.readText()), "saved copy", lat, lon, r)
+        var err: Exception? = null
+        for (ep in endpoints) {
+            try {
+                val text = post(ep, query(lat, lon, r))
+                f.writeText(text)
+                return MapData(parse(text), "live", lat, lon, r)
+            } catch (e: Exception) {
+                err = e
+            }
+        }
+        if (f.exists()) return MapData(parse(f.readText()), "offline, older copy", lat, lon, r)
+        throw IOException(err?.message ?: "no connection")
+    }
+
+    private fun post(endpoint: String, q: String): String {
+        val c = URL(endpoint).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.connectTimeout = 15_000
+            c.readTimeout = 40_000
+            c.setRequestProperty("User-Agent", "SecMon/0.9 (android security monitor)")
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            c.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
+            if (c.responseCode != 200) throw IOException("map server answered ${c.responseCode}")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private val infoKeys = listOf("operator", "brand", "direction", "surveillance", "surveillance:zone", "camera:type", "height", "opening_hours")
+
+    fun parse(json: String): List<Feature> {
+        val arr = JSONObject(json).optJSONArray("elements") ?: return emptyList()
+        val out = ArrayList<Feature>()
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val tags = e.optJSONObject("tags") ?: JSONObject()
+            val name = tags.optString("name", "")
+            val info = infoKeys.mapNotNull { k -> tags.optString(k, "").takeIf { it.isNotEmpty() }?.let { "$k=$it" } }.joinToString(", ")
+            if (e.optString("type") == "node") {
+                val c = classifyNode(tags) ?: continue
+                out.add(Feature(c.first, c.second, name, info, doubleArrayOf(e.optDouble("lat"), e.optDouble("lon"))))
+            } else {
+                val g = e.optJSONArray("geometry") ?: continue
+                if (g.length() < 2) continue
+                val c = classifyWay(tags) ?: continue
+                val pts = DoubleArray(g.length() * 2)
+                for (j in 0 until g.length()) {
+                    val p = g.getJSONObject(j)
+                    pts[2 * j] = p.getDouble("lat")
+                    pts[2 * j + 1] = p.getDouble("lon")
+                }
+                out.add(Feature(c.first, c.second, name, info, pts))
+            }
+        }
+        return out
+    }
+
+    private fun classifyWay(t: JSONObject): Pair<String, String>? {
+        fun v(k: String) = t.optString(k, "")
+        return when {
+            v("building").isNotEmpty() -> "BUILDING" to v("building")
+            v("highway").isNotEmpty() -> "ROAD" to v("highway")
+            v("waterway").isNotEmpty() -> "STREAM" to v("waterway")
+            v("natural") == "water" || v("landuse") == "basin" || v("landuse") == "reservoir" -> "WATER" to "water"
+            v("leisure").isNotEmpty() || v("landuse").isNotEmpty() -> "PARK" to (v("leisure") + v("landuse"))
+            v("power").isNotEmpty() -> "POWER" to v("power")
+            v("railway").isNotEmpty() -> "RAIL" to v("railway")
+            else -> null
+        }
+    }
+
+    private fun classifyNode(t: JSONObject): Pair<String, String>? {
+        fun v(k: String) = t.optString(k, "")
+        val mm = v("man_made")
+        return when {
+            mm == "surveillance" -> "CAMERA" to v("surveillance:type").ifEmpty { v("camera:type").ifEmpty { "camera" } }
+            mm in setOf("mast", "tower", "antenna", "communications_tower") || v("tower:type") == "communication" -> "TOWER" to mm.ifEmpty { "communication" }
+            v("highway") == "traffic_signals" -> "SIGNAL" to "traffic signal"
+            v("highway") == "bus_stop" -> "TRANSIT" to "bus stop"
+            v("amenity").isNotEmpty() -> "POI" to v("amenity")
+            v("shop").isNotEmpty() -> "POI" to v("shop")
+            v("emergency").isNotEmpty() -> "POI" to v("emergency")
+            else -> null
+        }
+    }
+}

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.secmon.AppGraph
+import com.example.secmon.geo.LocationTracker
 import com.example.secmon.net.SnifferVpnService
 
 class MainActivity : ComponentActivity() {
@@ -21,6 +22,7 @@ class MainActivity : ComponentActivity() {
             AppGraph.scanner.stop()
             AppGraph.scanner.start()
         }
+        LocationTracker.start(applicationContext)
         AppGraph.audit()
     }
 
@@ -48,10 +50,16 @@ class MainActivity : ComponentActivity() {
             MatrixTheme {
                 var page by remember { mutableStateOf("home") }
                 BackHandler(enabled = page != "home") { page = "home" }
-                if (page == "home") {
+                if (page == "map") {
+                    MapScreen(
+                        onBack = { page = "home" },
+                        onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) }
+                    )
+                } else if (page == "home") {
                     HomeScreen(
                         onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) },
-                        onOpenSniffer = { page = "sniffer" }
+                        onOpenSniffer = { page = "sniffer" },
+                        onOpenMap = { page = "map" }
                     )
                 } else {
                     SnifferScreen(

@@ -1,0 +1,59 @@
+package com.example.secmon.geo
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Keeps the best recent position. GPS wins over network position when both are fresh. */
+@SuppressLint("MissingPermission")
+object LocationTracker {
+    data class Fix(val lat: Double, val lon: Double, val acc: Float, val rx: Long, val provider: String)
+
+    private val _fix = MutableStateFlow<Fix?>(null)
+    val fix: StateFlow<Fix?> = _fix
+    private var started = false
+
+    private val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            accept(location)
+        }
+
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+
+    private fun accept(l: Location) {
+        val old = _fix.value
+        val now = System.currentTimeMillis()
+        val prov = l.provider ?: ""
+        if (prov == LocationManager.NETWORK_PROVIDER && old != null &&
+            old.provider == LocationManager.GPS_PROVIDER && now - old.rx < 15_000
+        ) return
+        _fix.value = Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 50f, now, prov)
+    }
+
+    /** Safe to call repeatedly. Does nothing until location permission is granted. */
+    fun start(ctx: Context) {
+        if (started) return
+        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val lm = ctx.getSystemService(LocationManager::class.java) ?: return
+        started = true
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            runCatching {
+                if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 2000L, 1f, listener, Looper.getMainLooper())
+            }
+            runCatching { lm.getLastKnownLocation(p)?.let { if (_fix.value == null) accept(it) } }
+        }
+    }
+}
