@@ -16,13 +16,16 @@ object OsmFetcher {
     class MapData(val features: List<Feature>, val source: String, val lat0: Double, val lon0: Double, val radius: Int)
 
     private val endpoints = listOf(
-        "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter"
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+        "https://overpass-api.de/api/interpreter"
     )
 
     private fun query(lat: Double, lon: Double, r: Int): String {
-        val a = "(around:$r,${String.format(Locale.US, "%.6f", lat)},${String.format(Locale.US, "%.6f", lon)})"
-        return "[out:json][timeout:25];(" +
+        val dLat = r / 110540.0
+        val dLon = r / (111320.0 * Math.cos(Math.toRadians(lat)))
+        val a = "(" + String.format(Locale.US, "%.6f,%.6f,%.6f,%.6f", lat - dLat, lon - dLon, lat + dLat, lon + dLon) + ")"
+        return "[out:json][timeout:20];(" +
             "way[\"highway\"]$a;way[\"building\"]$a;way[\"waterway\"]$a;way[\"natural\"=\"water\"]$a;" +
             "way[\"leisure\"~\"park|garden|pitch|playground|golf_course\"]$a;" +
             "way[\"landuse\"~\"grass|recreation_ground|forest|meadow|basin|reservoir\"]$a;" +
@@ -31,14 +34,14 @@ object OsmFetcher {
             "node[\"tower:type\"=\"communication\"]$a;" +
             "node[\"highway\"~\"traffic_signals|bus_stop\"]$a;" +
             "node[\"amenity\"]$a;node[\"shop\"]$a;node[\"emergency\"]$a;" +
-            ");out geom;"
+            ");out geom qt;"
     }
 
     /** Parses a server reply, rejecting error pages and server-side runtime errors so they are never cached. */
     private fun parseChecked(text: String): List<Feature> {
         val t = text.trimStart()
         if (!t.startsWith("{")) {
-            val msg = t.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim().take(140)
+            val msg = t.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").replace("OSM3S Response The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.", "").trim().take(240)
             throw IOException("map server sent an error page: $msg")
         }
         val remark = JSONObject(t).optString("remark", "")
@@ -50,7 +53,7 @@ object OsmFetcher {
 
     fun fetch(ctx: Context, lat: Double, lon: Double, r: Int): MapData {
         val dir = File(ctx.cacheDir, "osm").apply { mkdirs() }
-        val key = "${Math.round(lat * 1200)}_${Math.round(lon * 1200)}_$r.json"
+        val key = "v2_${Math.round(lat * 1200)}_${Math.round(lon * 1200)}_$r.json"
         val f = File(dir, key)
         val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 7L * 24 * 3600 * 1000
         if (fresh) {
@@ -62,8 +65,8 @@ object OsmFetcher {
         }
         var err: Exception? = null
         DebugLog.d("map", "download r=$r m at ${String.format(Locale.US, "%.5f,%.5f", lat, lon)}")
-        for (ep in endpoints) {
-            for (attempt in 1..2) {
+        for (round in 1..2) for (ep in endpoints) {
+            for (attempt in 1..1) {
                 try {
                     val t0 = System.currentTimeMillis()
                     val text = post(ep, query(lat, lon, r))
@@ -73,8 +76,8 @@ object OsmFetcher {
                     return MapData(feats, "live", lat, lon, r)
                 } catch (e: Exception) {
                     err = e
-                    DebugLog.w("map", "$ep try $attempt: ${e.message}")
-                    Thread.sleep(1500)
+                    DebugLog.w("map", "$ep round $round: ${e.message}")
+                    Thread.sleep(if (round == 1) 800L else 2500L)
                 }
             }
         }
@@ -94,7 +97,7 @@ object OsmFetcher {
             c.requestMethod = "POST"
             c.doOutput = true
             c.connectTimeout = 15_000
-            c.readTimeout = 40_000
+            c.readTimeout = 30_000
             c.setRequestProperty("User-Agent", "SecMon/0.9 (android security monitor)")
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             c.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
