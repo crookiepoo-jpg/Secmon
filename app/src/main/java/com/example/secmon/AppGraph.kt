@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import com.example.secmon.cli.*
 import com.example.secmon.core.DebugLog
+import com.example.secmon.core.SelfHealer
 import com.example.secmon.core.SessionManager
+import com.example.secmon.core.UpdateChannel
 import com.example.secmon.detect.AppAuditor
 import com.example.secmon.geo.LocationTracker
 import com.example.secmon.geo.Sightings
@@ -21,6 +23,7 @@ object AppGraph {
     val sessions = SessionManager()
     lateinit var registry: CommandRegistry
     lateinit var consoleSession: String
+    private lateinit var appCtx: Context
     lateinit var scanner: SignalScanner
     lateinit var nfc: NfcWatcher
     lateinit var cli: CliServer
@@ -33,6 +36,7 @@ object AppGraph {
 
     fun init(ctx: Context) {
         if (::registry.isInitialized) return
+        appCtx = ctx.applicationContext
         DebugLog.attach(ctx)
         sessions.attach(ctx)
         Sightings.attach(ctx)
@@ -57,6 +61,19 @@ object AppGraph {
             sessions.open(if (k.startsWith("adb") || k == "developer_options_on") Source.ADB else Source.ROOT, k, flagReason = k)
         }
         audit()
+        SelfHealer.start(ctx)
+        UpdateChannel.check(ctx)
+    }
+
+    /** Refreshes every live source: signals, network, location, audits and the update feed. */
+    fun refreshAll() {
+        Sightings.invalidate()
+        runCatching { netWatch.refreshNow() }
+        runCatching { scanner.scanNow() }
+        runCatching { LocationTracker.restart(appCtx) }
+        audit()
+        UpdateChannel.check(appCtx)
+        DebugLog.d("app", "manual refresh of all sources")
     }
 
     /** Re-runs the network and app audits and mirrors their findings into the connection list. */

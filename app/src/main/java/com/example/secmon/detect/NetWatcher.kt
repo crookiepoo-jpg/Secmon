@@ -111,6 +111,8 @@ class NetWatcher(private val ctx: Context, private val sessions: SessionManager)
         )
     }
 
+    fun refreshNow() = refresh()
+
     @Synchronized
     private fun refresh() {
         val s = runCatching { snapshot() }.getOrDefault(Snap())
@@ -123,7 +125,7 @@ class NetWatcher(private val ctx: Context, private val sessions: SessionManager)
         currentId?.let { sessions.end(it) }
         currentId = null
         curKey = key
-        DebugLog.d("net", "now on ${s.kind} ${s.name} gw=${s.gateway} ip=${s.ip}")
+        DebugLog.d("net", "network changed: ${s.kind}")
         if (s.kind == "NONE") { _state.value = s; return }
 
         val seen = prefs.getStringSet("seen", emptySet()).orEmpty().toMutableSet()

@@ -51,11 +51,11 @@ object OsmFetcher {
         return parse(t)
     }
 
-    fun fetch(ctx: Context, lat: Double, lon: Double, r: Int): MapData {
+    fun fetch(ctx: Context, lat: Double, lon: Double, r: Int, force: Boolean = false): MapData {
         val dir = File(ctx.cacheDir, "osm").apply { mkdirs() }
         val key = "v2_${Math.round(lat * 1200)}_${Math.round(lon * 1200)}_$r.json"
         val f = File(dir, key)
-        val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 7L * 24 * 3600 * 1000
+        val fresh = !force && f.exists() && System.currentTimeMillis() - f.lastModified() < 7L * 24 * 3600 * 1000
         if (fresh) {
             try {
                 return MapData(parseChecked(f.readText()), "saved copy", lat, lon, r)

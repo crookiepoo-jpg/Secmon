@@ -21,6 +21,13 @@ object LocationTracker {
     private val _fix = MutableStateFlow<Fix?>(null)
     val fix: StateFlow<Fix?> = _fix
     private var started = false
+    private var mgr: LocationManager? = null
+
+    fun restart(ctx: Context) {
+        runCatching { mgr?.removeUpdates(listener) }
+        started = false
+        start(ctx)
+    }
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -51,6 +58,7 @@ object LocationTracker {
         if (ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
         val lm = ctx.getSystemService(LocationManager::class.java) ?: return
         started = true
+        mgr = lm
         DebugLog.d("gps", "listening for location")
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             runCatching {

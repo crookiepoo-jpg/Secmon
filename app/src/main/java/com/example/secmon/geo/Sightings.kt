@@ -85,6 +85,11 @@ object Sightings {
 
     private val cache = ConcurrentHashMap<String, Pair<Int, Est>>()
 
+    fun invalidate() {
+        cache.clear()
+        version.value = version.value + 1
+    }
+
     /**
      * Best guess of where each signal source is. With enough samples spread around the source, it fits a
      * signal-strength model (no assumptions about transmit power). With few samples it falls back to an

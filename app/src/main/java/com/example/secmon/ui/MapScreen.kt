@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +68,7 @@ import com.example.secmon.geo.OsmFetcher
 import com.example.secmon.geo.PlaceContext
 import com.example.secmon.geo.Sightings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 import kotlin.math.cos
@@ -206,6 +208,15 @@ private fun Glass(modifier: Modifier = Modifier, content: @Composable () -> Unit
 }
 
 @Composable
+private fun LegendRow(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = Mx.Dim, fontSize = 11.sp)
+    }
+}
+
+@Composable
 private fun Chip(text: String, color: Color, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     Row(
@@ -257,7 +268,7 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
 }
 
 @Composable
-fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: () -> Unit = {}) {
+fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     val ctx = LocalContext.current
     val fix by LocationTracker.fix.collectAsState()
     val ver by Sightings.version.collectAsState()
@@ -268,6 +279,11 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
     var loading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
+    var forceNext by remember { mutableStateOf(false) }
+    var attempts by remember { mutableStateOf(0) }
+    var topPx by remember { mutableStateOf(0f) }
+    var botPx by remember { mutableStateOf(0f) }
+    var legendOn by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var layers by remember { mutableStateOf(setOf("WIFI", "BLE", "CELL", "CAM", "BLD", "ROAD", "HEAT", "POI")) }
@@ -285,11 +301,25 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
     val cellKey = fix?.let { (it.lat * 1200).roundToInt() to (it.lon * 1200).roundToInt() }
     LaunchedEffect(radiusM, cellKey, reload) {
         val f = LocationTracker.fix.value ?: return@LaunchedEffect
+        val force = forceNext
+        forceNext = false
         loading = true
         err = null
-        val r = withContext(Dispatchers.IO) { runCatching { OsmFetcher.fetch(ctx, f.lat, f.lon, max(radiusM, 150)) } }
-        r.onSuccess { data = it }.onFailure { err = it.message ?: "map download failed" }
+        val r = withContext(Dispatchers.IO) { runCatching { OsmFetcher.fetch(ctx, f.lat, f.lon, max(radiusM, 150), force) } }
+        r.onSuccess { data = it; attempts = 0 }.onFailure {
+            err = it.message ?: "map download failed"
+            attempts += 1
+            com.example.secmon.core.DebugLog.w("map", "download failed (attempt $attempts): $err")
+        }
         loading = false
+    }
+
+    // self-healing: retry failed downloads with growing pauses, up to five times
+    LaunchedEffect(err, attempts) {
+        if (err != null && attempts in 1..5) {
+            delay(minOf(120_000L, 15_000L * (1L shl (attempts - 1))))
+            reload++
+        }
     }
 
     val ld = remember(data) { data?.let { buildLayers(it) } }
@@ -348,9 +378,10 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
             val h = size.height
             val rM = radiusM.toFloat()
             val step = if (radiusM < 100) 10f else 100f
-            val ppm = (minOf(w, h) / 2f * 0.9f) / rM * zoom
+            val freeH = (h - topPx - botPx).coerceAtLeast(120f)
+            val ppm = (minOf(w, freeH) / 2f * 0.94f) / rM * zoom
             val cx = w / 2f + pan.x
-            val cy = h / 2f + pan.y
+            val cy = topPx + freeH / 2f + pan.y
             val you = Offset(cx, cy)
             val mLonF = 111320.0 * cos(Math.toRadians(fx.lat))
             fun px(lon: Double) = cx + ((lon - fx.lon) * mLonF * ppm).toFloat()
@@ -470,7 +501,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                 } else {
                     marker(e.kind, p, r, col, ring)
                 }
-                if (zoom >= 1.6f) txt(textPaint, "${e.label.take(14)} +/-${e.spreadM.roundToInt()}m", p.x + r * 1.6f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 9f)
+                if (zoom >= 1.6f) txt(textPaint, "${if (e.kind == "WIFI") "Wi-Fi" else if (e.kind == "BLE") "BLE" else "Cell"} ${e.label.take(12)} +/-${e.spreadM.roundToInt()}m", p.x + r * 1.6f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 9f)
                 hits.add(Hit(p, e))
             }
 
@@ -486,17 +517,17 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
             val opts = listOf(5f, 10f, 25f, 50f, 100f, 200f, 500f)
             val m = opts.lastOrNull { it * ppm <= 110.dp.toPx() } ?: opts.first()
             val bx = 16.dp.toPx()
-            val by = h * 0.66f
+            val by = topPx + freeH - 26.dp.toPx()
             drawLine(Mx.Phosphor, Offset(bx, by), Offset(bx + m * ppm, by), 2.dp.toPx())
             drawLine(Mx.Phosphor, Offset(bx, by - 5.dp.toPx()), Offset(bx, by + 5.dp.toPx()), 2.dp.toPx())
             drawLine(Mx.Phosphor, Offset(bx + m * ppm, by - 5.dp.toPx()), Offset(bx + m * ppm, by + 5.dp.toPx()), 2.dp.toPx())
             txt(textPaint, if (radiusM < 100) "${m.toInt()} m / ${(m * 3.28f).roundToInt()} ft" else "${m.toInt()} m", bx, by - 10.dp.toPx(), Mx.Phosphor.toArgb(), 10f)
-            txt(textPaint, "N ^", w - 40.dp.toPx(), by, Mx.Phosphor.toArgb(), 11f)
+            txt(textPaint, "N ^", w - 40.dp.toPx(), topPx + 28.dp.toPx(), Mx.Phosphor.toArgb(), 11f)
         }
 
         // top panel
         Column(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(10.dp),
+            Modifier.onSizeChanged { topPx = it.height.toFloat() }.fillMaxWidth().statusBarsPadding().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Glass(Modifier.fillMaxWidth()) {
@@ -506,10 +537,12 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                             Text("< back", color = Mx.Dim, fontSize = 12.sp)
                         }
                         Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onOpenLog, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("[log]", color = Mx.Amber, fontSize = 12.sp)
+                        TextButton(onClick = { legendOn = !legendOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("[key]", color = Mx.Dim, fontSize = 12.sp)
                         }
-                        TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(onClick = {
+                            forceNext = true; attempts = 0; reload++; com.example.secmon.AppGraph.refreshAll(); note = "Refreshing all layers..."
+                        }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text(if (loading) "[...]" else "[refresh]", color = Mx.Phosphor, fontSize = 12.sp)
                         }
                         TextButton(
@@ -548,9 +581,22 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
 
         // bottom panel
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(10.dp),
+            Modifier.align(Alignment.BottomCenter).onSizeChanged { if (sel == null) botPx = it.height.toFloat() }
+                .fillMaxWidth().navigationBarsPadding().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (legendOn) {
+                Glass(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LegendRow(C_WIFI, "Wi-Fi access point")
+                        LegendRow(C_BLE, "Bluetooth LE device")
+                        LegendRow(C_CELL, "Cell signal or tower")
+                        LegendRow(C_CAM, "Camera (OpenStreetMap), or a red pulse = flagged")
+                        LegendRow(Blue, "Blue ring = approved by you")
+                        Text("Faint circle = estimated error. Dot fades as the error grows. Positions of signals are estimates from where you heard them.", color = Mx.Dim, fontSize = 10.sp)
+                    }
+                }
+            }
             sel?.let { p ->
                 Glass(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -573,10 +619,6 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                     Text("$gps  |  map: $src  |  ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} roads", color = Mx.Dim, fontSize = 10.sp)
                     err?.let { Text("map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 10.sp) }
                     if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 10.sp)
-                    Text(
-                        "Signal positions are estimates from where you heard them. Walk around to sharpen them. Double-tap recentres.",
-                        color = Mx.Dim.copy(alpha = 0.7f), fontSize = 9.sp
-                    )
                 }
             }
         }

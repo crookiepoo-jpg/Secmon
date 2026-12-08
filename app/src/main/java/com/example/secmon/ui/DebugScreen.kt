@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,19 +28,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.secmon.core.DebugLog
+import com.example.secmon.core.SelfHealer
+import com.example.secmon.core.UpdateChannel
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
+/** Hidden developer page: tap the SECMON title five times on the home screen. */
 @Composable
 fun DebugScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val ver by DebugLog.version.collectAsState()
+    val health by SelfHealer.status.collectAsState()
+    val feed by UpdateChannel.lastResult.collectAsState()
     var level by remember { mutableStateOf("ALL") }
     var note by remember { mutableStateOf("") }
 
@@ -94,12 +97,15 @@ fun DebugScreen(onBack: () -> Unit) {
                 }
                 TextButton(onClick = {
                     val cm = ctx.getSystemService(ClipboardManager::class.java)
-                    cm?.setPrimaryClip(ClipData.newPlainText("secmon log", DebugLog.report(ctx)))
-                    note = "Copied. Paste it into the chat."
+                    cm?.setPrimaryClip(ClipData.newPlainText("secmon log", DebugLog.report(ctx, true)))
+                    note = "Copied (addresses and coordinates removed). Paste it into the chat."
                 }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[copy]", color = Mx.Phosphor, fontSize = 12.sp) }
+                TextButton(onClick = { openUrl(ctx, DebugLog.issueUrl(ctx)) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("[report]", color = Mx.Phosphor, fontSize = 12.sp)
+                }
                 TextButton(onClick = {
                     val i = Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_SUBJECT, "SecMon log").putExtra(Intent.EXTRA_TEXT, DebugLog.report(ctx))
+                        .putExtra(Intent.EXTRA_SUBJECT, "SecMon log").putExtra(Intent.EXTRA_TEXT, DebugLog.report(ctx, true))
                     ctx.startActivity(Intent.createChooser(i, "Share log"))
                 }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[share]", color = Mx.Phosphor, fontSize = 12.sp) }
                 TextButton(onClick = { thread { note = DebugLog.save(ctx) } }, contentPadding = PaddingValues(horizontal = 6.dp)) {
@@ -108,11 +114,16 @@ fun DebugScreen(onBack: () -> Unit) {
                 TextButton(onClick = { ping() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[test map]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
+                TextButton(onClick = { UpdateChannel.check(ctx); note = "Checking for updates..." }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("[updates]", color = Mx.Phosphor, fontSize = 12.sp)
+                }
                 TextButton(onClick = { DebugLog.clear(); note = "Cleared." }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[clear]", color = Red, fontSize = 12.sp)
                 }
             }
-            Text("> DEBUG LOG_", color = Mx.Phosphor, fontSize = 18.sp, modifier = Modifier.padding(vertical = 4.dp))
+            Text("> DIAGNOSTICS_", color = Mx.Phosphor, fontSize = 18.sp, modifier = Modifier.padding(vertical = 4.dp))
+            Text("health: $health", color = Mx.Dim, fontSize = 10.sp)
+            Text("update feed: $feed", color = Mx.Dim, fontSize = 10.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (l in listOf("ALL", "THIS RUN", "WARN", "ERR")) {
                     TextButton(onClick = { level = l }, contentPadding = PaddingValues(horizontal = 6.dp)) {

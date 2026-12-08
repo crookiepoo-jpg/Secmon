@@ -59,7 +59,6 @@ class MainActivity : ComponentActivity() {
                     DebugScreen(onBack = { page = "home" })
                 } else if (page == "map") {
                     MapScreen(
-                        onOpenLog = { page = "log" },
                         onBack = { page = "home" },
                         onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) }
                     )

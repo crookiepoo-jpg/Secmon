@@ -28,6 +28,7 @@ object DebugLog {
     private val io = Executors.newSingleThreadExecutor()
     private var file: File? = null
     val version = MutableStateFlow(0)
+    val crashedLastRun = MutableStateFlow(false)
 
     private fun fmt(e: Entry): String {
         if (e.level == 'H') return e.msg
@@ -40,6 +41,12 @@ object DebugLog {
         file = f
         if (f.exists()) runCatching {
             val lines = f.readLines().takeLast(500)
+            var crashed = false
+            for (ln in lines.asReversed()) {
+                if (ln.contains("F/CRASH")) { crashed = true; break }
+                if (ln.contains("D/app: started")) break
+            }
+            crashedLastRun.value = crashed
             synchronized(buf) { lines.forEach { buf.add(Entry(0L, 'H', "prev", it)) } }
             if (f.length() > 300_000) f.writeText(lines.joinToString("\n", postfix = "\n"))
         }
@@ -84,7 +91,14 @@ object DebugLog {
     private fun granted(ctx: Context, p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     /** Device facts and recent log lines in one block of text, ready to paste or share. */
-    fun report(ctx: Context): String {
+    private val MAC = Regex("(?i)\\b([0-9a-f]{2}:){5}[0-9a-f]{2}\\b")
+    private val IP4 = Regex("\\b\\d{1,3}(\\.\\d{1,3}){3}\\b")
+    private val COORD = Regex("-?\\d{1,3}\\.\\d{4,}")
+
+    /** Removes hardware addresses, IP addresses and coordinates. */
+    fun scrub(s: String) = s.replace(MAC, "xx:xx:xx:xx:xx:xx").replace(IP4, "x.x.x.x").replace(COORD, "<coord>")
+
+    fun report(ctx: Context, redact: Boolean = false): String {
         val sb = StringBuilder()
         val ver = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
         sb.append("SecMon $ver\n")
@@ -97,16 +111,28 @@ object DebugLog {
         sb.append("scan on: ${AppGraph.scanOn.value}, bridge on: ${AppGraph.bridgeOn.value}\n")
         sb.append("connections: ${AppGraph.sessions.connections.value.size}, saved signal samples: ${Sightings.samples().size}\n")
         val n = AppGraph.netWatch.state.value
-        sb.append("network: ${n.kind} ${n.name}, gw ${n.gateway}, verdict: ${n.verdict}\n")
+        sb.append(if (redact) "network: ${n.kind}, verdict: ${n.verdict}\n" else "network: ${n.kind} ${n.name}, gw ${n.gateway}, verdict: ${n.verdict}\n")
+        sb.append("health: ${SelfHealer.status.value}\n")
+        sb.append("update feed: ${UpdateChannel.lastResult.value}\n")
         sb.append("---- log (newest last) ----\n")
         entries().takeLast(400).forEach { sb.append(fmt(it)).append('\n') }
-        return sb.toString()
+        return if (redact) scrub(sb.toString()) else sb.toString()
     }
 
     fun line(e: Entry) = fmt(e)
 
+    /** Link that opens a prefilled GitHub issue with a redacted report. You review and tap Submit. */
+    fun issueUrl(ctx: Context): String {
+        val rep = report(ctx, true)
+        val head = rep.substringBefore("---- log")
+        val tail = rep.substringAfter("---- log (newest last) ----\n", "").takeLast(1800)
+        val body = "Redacted report (no coordinates, addresses or network names).\n\n```\n" + head + tail + "\n```"
+        return "https://github.com/crookiepoo-jpg/Secmon/issues/new?title=" + java.net.URLEncoder.encode("SecMon report", "UTF-8") +
+            "&body=" + java.net.URLEncoder.encode(body, "UTF-8")
+    }
+
     fun save(ctx: Context): String = try {
-        val data = report(ctx).toByteArray()
+        val data = report(ctx, true).toByteArray()
         val name = "secmon-log-${System.currentTimeMillis() / 1000}.txt"
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {

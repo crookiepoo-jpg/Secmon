@@ -5,6 +5,7 @@ plugins {
 }
 
 val ksPath: String? = System.getenv("KEYSTORE_FILE")
+val appVer: String = rootProject.file("version.txt").takeIf { it.exists() }?.readText()?.trim() ?: "0.0"
 
 android {
     namespace = "com.example.secmon"
@@ -14,7 +15,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "0.9"
+        versionName = appVer
     }
     signingConfigs {
         create("release") {

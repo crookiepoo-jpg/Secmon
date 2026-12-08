@@ -43,6 +43,14 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
     var running = false
         private set
 
+    @Volatile
+    var lastPoll = 0L
+
+    /** Runs one Wi-Fi and cell sweep right now. */
+    fun scanNow() {
+        if (running) main.post { scanWifi(); CellReader.read(ctx) }
+    }
+
     fun neededPermissions(): Array<String> {
         val l = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
         if (Build.VERSION.SDK_INT >= 31) {
@@ -58,6 +66,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
     fun start() {
         if (running) return
         running = true
+        lastPoll = System.currentTimeMillis()
         DebugLog.d("scan", "started (location=${has(Manifest.permission.ACCESS_FINE_LOCATION)})")
         startBle()
         sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)?.let {
@@ -161,6 +170,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
     private val poll = object : Runnable {
         override fun run() {
             if (!running) return
+            lastPoll = System.currentTimeMillis()
             scanWifi()
             CellReader.read(ctx)
             sessions.endStale(Source.BLE, 60_000)
@@ -176,7 +186,8 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
             wm.startScan()
             val results = wm.scanResults ?: return
             handleWifi(results)
-        } catch (e: SecurityException) {
+        } catch (e: Exception) {
+            DebugLog.e("scan", "wifi scan failed", e)
         }
     }
 

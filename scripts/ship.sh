@@ -47,6 +47,14 @@ watch_run() {
   [ "$(gh run view "$id" --json conclusion -q .conclusion 2>/dev/null)" = success ]
 }
 
+tag_release() {
+  [ "$VER" = "retry" ] && return 0
+  local v; v=$(cat version.txt 2>/dev/null); [ -n "$v" ] || return 0
+  if git tag -f "v$v" >/dev/null 2>&1 && git push -q -f origin "v$v" >/dev/null 2>&1; then
+    echo "Tagged v$v for the in-app update channel (a release build starts on GitHub)."
+  fi
+}
+
 ZIP=$(ls -v $D/secmon-v*.zip 2>/dev/null | tail -1)
 if [ -n "$ZIP" ]; then
   VER=$(basename "$ZIP" .zip); step "1/4" "Unpacking $VER"
@@ -69,7 +77,7 @@ for n in $(seq 1 $MAX); do
   echo "  run $ID  $(gh run view "$ID" --json url -q .url 2>/dev/null)"
   if watch_run "$ID"; then
     printf '\033[1;32mBUILD PASSED\033[0m  Get it: Actions > run %s > Artifacts\n' "$ID"
-    notify "Build passed"; cleanup; exit 0
+    notify "Build passed"; tag_release; cleanup; exit 0
   fi
   printf '\033[1;31mBUILD FAILED\033[0m, reading the log...\n'; notify "Build failed"
   gh run view "$ID" --log-failed 2>&1 | sed -E 's/^[^\t]+\t[^\t]+\t[^ ]+ //' > $HOME/.secmon-fail.log

@@ -1,6 +1,9 @@
 package com.example.secmon.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.secmon.AppGraph
+import com.example.secmon.core.DebugLog
+import com.example.secmon.core.UpdateChannel
 import com.example.secmon.core.fmtTime
 import com.example.secmon.model.ConnState
 import com.example.secmon.model.Connection
@@ -61,6 +66,9 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
     val scanOn by AppGraph.scanOn.collectAsState()
     val bridgeOn by AppGraph.bridgeOn.collectAsState()
     var filter by remember { mutableStateOf("ALL") }
+    var tapCount by remember { mutableStateOf(0) }
+    var lastTap by remember { mutableStateOf(0L) }
+    var updDismissed by remember { mutableStateOf(false) }
     var stateFilter by remember { mutableStateOf<ConnState?>(null) }
     val netSnap by AppGraph.netWatch.state.collectAsState()
     var selected by remember { mutableStateOf<String?>(null) }
@@ -82,16 +90,34 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)
         ) {
-            Text("> SECMON_", style = MaterialTheme.typography.titleLarge, color = Mx.Phosphor)
+            Text(
+                "> SECMON_", style = MaterialTheme.typography.titleLarge, color = Mx.Phosphor,
+                modifier = Modifier.clickable {
+                    val now = System.currentTimeMillis()
+                    tapCount = if (now - lastTap > 1500) 1 else tapCount + 1
+                    lastTap = now
+                    if (tapCount >= 5) { tapCount = 0; onOpenLog() }
+                }
+            )
+            val crashedLast by DebugLog.crashedLastRun.collectAsState()
+            val upd by UpdateChannel.available.collectAsState()
+            if (crashedLast) {
+                Banner("SecMon closed unexpectedly last time.", Mx.Amber, "[send report]", {
+                    openUrl(activity, DebugLog.issueUrl(activity))
+                }, "[dismiss]", { DebugLog.crashedLastRun.value = false })
+            }
+            val u = upd
+            if (u != null && !updDismissed) {
+                Banner("Update ${u.tag} available (you have ${UpdateChannel.current(activity)})", Mx.Phosphor, "[view]", {
+                    openUrl(activity, u.url)
+                }, "[later]", { updDismissed = true })
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onOpenSniffer, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[sniffer]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
                 TextButton(onClick = onOpenMap, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[map]", color = Mx.Phosphor, fontSize = 12.sp)
-                }
-                TextButton(onClick = onOpenLog, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("[log]", color = Mx.Amber, fontSize = 12.sp)
                 }
                 TextButton(
                     onClick = {
@@ -219,7 +245,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
         AlertDialog(
             onDismissRequest = { selected = null },
             containerColor = Mx.Panel,
-            title = { Text("${sel.source} · ${sel.peer}", color = Mx.Phosphor, fontSize = 15.sp) },
+            title = { Text("${sel.typeLabel()} · ${sel.peer}", color = Mx.Phosphor, fontSize = 15.sp) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("state: ${sel.state.label()}", color = sel.state.color(), fontSize = 12.sp)
@@ -273,7 +299,9 @@ fun ConnRow(c: Connection, onOpen: () -> Unit) {
             Box(Modifier.padding(top = 4.dp).size(10.dp).clip(CircleShape).background(c.state.color()))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("${c.source} · ${c.peer}", fontSize = 14.sp, color = Mx.Phosphor)
+                Text(c.typeLabel(), fontSize = 9.sp, color = Mx.Dim)
+                Text(c.peer, fontSize = 14.sp, color = Mx.Phosphor)
+                c.signalLine()?.let { Text(it, fontSize = 11.sp, color = Mx.Dim) }
                 Text("[${c.state.label()}] id ${c.id}", fontSize = 11.sp, color = c.state.color())
                 c.flagReason?.let { Text("! $it", fontSize = 11.sp, color = Mx.Amber) }
             }
@@ -283,5 +311,61 @@ fun ConnRow(c: Connection, onOpen: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+fun openUrl(ctx: Context, url: String) {
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** Plain-language name for what kind of thing this connection is. */
+fun Connection.typeLabel(): String = when (source) {
+    Source.WIFI -> if (details.containsKey("verdict")) "CURRENT NETWORK" else "WI-FI ACCESS POINT"
+    Source.BLE -> "BLUETOOTH LE DEVICE"
+    Source.NFC -> "NFC"
+    Source.VPN_FLOW -> "APP TRAFFIC"
+    Source.NET -> "NETWORK CHECK"
+    Source.SENSOR -> "SENSOR"
+    Source.APP -> "APP PERMISSION"
+    Source.ADB, Source.TERMUX, Source.SHIZUKU, Source.ROOT, Source.IN_APP -> "SHELL / ACCESS"
+}
+
+private fun bandOf(f: String): String {
+    val mhz = f.filter { it.isDigit() }.toIntOrNull() ?: return ""
+    return if (mhz < 3000) "2.4 GHz" else if (mhz < 5900) "5 GHz" else "6 GHz"
+}
+
+private fun secOf(c: String) = when {
+    c.contains("SAE") -> "WPA3"
+    c.contains("WPA2") -> "WPA2"
+    c.contains("WPA") -> "WPA"
+    c.contains("WEP") -> "WEP"
+    else -> "OPEN"
+}
+
+/** One line of signal facts: strength, band, security, how close. */
+fun Connection.signalLine(): String? = when {
+    source == Source.WIFI && details.containsKey("bssid") ->
+        listOfNotNull(
+            details["signal"], details["frequency"]?.let { bandOf(it) }?.takeIf { it.isNotEmpty() },
+            details["security"]?.let { secOf(it) }, details["proximity"]
+        ).joinToString(" · ")
+    source == Source.BLE ->
+        listOfNotNull(details["signal"], details["proximity"], details["tracker"]?.takeIf { !it.startsWith("no known") }).joinToString(" · ")
+    source == Source.WIFI && details.containsKey("verdict") -> listOfNotNull(details["ip"], details["gateway"]?.let { "gw $it" }).joinToString("  ")
+    else -> null
+}
+
+@Composable
+private fun Banner(text: String, color: Color, a1: String, f1: () -> Unit, a2: String, f2: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Mx.Panel.copy(alpha = 0.92f))
+            .border(1.dp, color).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, color = color, fontSize = 11.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = f1, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(a1, color = color, fontSize = 11.sp) }
+        TextButton(onClick = f2, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(a2, color = Mx.Dim, fontSize = 11.sp) }
     }
 }
