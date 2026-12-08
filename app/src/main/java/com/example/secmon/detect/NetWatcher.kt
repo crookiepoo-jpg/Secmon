@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
+import com.example.secmon.core.DebugLog
 import com.example.secmon.core.SessionManager
 import com.example.secmon.model.Source
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,6 +123,7 @@ class NetWatcher(private val ctx: Context, private val sessions: SessionManager)
         currentId?.let { sessions.end(it) }
         currentId = null
         curKey = key
+        DebugLog.d("net", "now on ${s.kind} ${s.name} gw=${s.gateway} ip=${s.ip}")
         if (s.kind == "NONE") { _state.value = s; return }
 
         val seen = prefs.getStringSet("seen", emptySet()).orEmpty().toMutableSet()

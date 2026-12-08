@@ -243,7 +243,7 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
 }
 
 @Composable
-fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
+fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: () -> Unit = {}) {
     val ctx = LocalContext.current
     val fix by LocationTracker.fix.collectAsState()
     val ver by Sightings.version.collectAsState()
@@ -478,6 +478,9 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                             Text("< back", color = Mx.Dim, fontSize = 12.sp)
                         }
                         Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onOpenLog, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("[log]", color = Mx.Amber, fontSize = 12.sp)
+                        }
                         TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text(if (loading) "[...]" else "[refresh]", color = Mx.Phosphor, fontSize = 12.sp)
                         }

@@ -13,11 +13,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.secmon.AppGraph
+import com.example.secmon.core.DebugLog
 import com.example.secmon.geo.LocationTracker
 import com.example.secmon.net.SnifferVpnService
 
 class MainActivity : ComponentActivity() {
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        DebugLog.d("perm", it.entries.joinToString { e -> e.key.substringAfterLast('.') + "=" + e.value })
         if (AppGraph.scanOn.value) {
             AppGraph.scanner.stop()
             AppGraph.scanner.start()
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val vpnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        DebugLog.d("vpn", "permission result " + r.resultCode)
         if (r.resultCode == Activity.RESULT_OK) startCapture()
     }
 
@@ -36,10 +39,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startCapture() {
+        DebugLog.d("vpn", "start capture")
         startService(Intent(this, SnifferVpnService::class.java).setAction(SnifferVpnService.ACTION_START))
     }
 
     private fun stopCapture() {
+        DebugLog.d("vpn", "stop capture")
         startService(Intent(this, SnifferVpnService::class.java).setAction(SnifferVpnService.ACTION_STOP))
     }
 
@@ -50,8 +55,11 @@ class MainActivity : ComponentActivity() {
             MatrixTheme {
                 var page by remember { mutableStateOf("home") }
                 BackHandler(enabled = page != "home") { page = "home" }
-                if (page == "map") {
+                if (page == "log") {
+                    DebugScreen(onBack = { page = "home" })
+                } else if (page == "map") {
                     MapScreen(
+                        onOpenLog = { page = "log" },
                         onBack = { page = "home" },
                         onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) }
                     )
@@ -59,7 +67,8 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(
                         onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) },
                         onOpenSniffer = { page = "sniffer" },
-                        onOpenMap = { page = "map" }
+                        onOpenMap = { page = "map" },
+                        onOpenLog = { page = "log" }
                     )
                 } else {
                     SnifferScreen(

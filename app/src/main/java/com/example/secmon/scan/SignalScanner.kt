@@ -16,6 +16,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.example.secmon.core.DebugLog
 import com.example.secmon.core.SessionManager
 import com.example.secmon.geo.CellReader
 import com.example.secmon.geo.Sightings
@@ -57,6 +58,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
     fun start() {
         if (running) return
         running = true
+        DebugLog.d("scan", "started (location=${has(Manifest.permission.ACCESS_FINE_LOCATION)})")
         startBle()
         sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)?.let {
             sensorManager.registerListener(magListener, it, SensorManager.SENSOR_DELAY_NORMAL)
@@ -66,6 +68,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
 
     fun stop() {
         running = false
+        DebugLog.d("scan", "stopped")
         main.removeCallbacks(poll)
         stopBle()
         sensorManager?.unregisterListener(magListener)

@@ -1,6 +1,7 @@
 package com.example.secmon.geo
 
 import android.content.Context
+import com.example.secmon.core.DebugLog
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -60,15 +61,19 @@ object OsmFetcher {
             }
         }
         var err: Exception? = null
+        DebugLog.d("map", "download r=$r m at ${String.format(Locale.US, "%.5f,%.5f", lat, lon)}")
         for (ep in endpoints) {
             for (attempt in 1..2) {
                 try {
+                    val t0 = System.currentTimeMillis()
                     val text = post(ep, query(lat, lon, r))
                     val feats = parseChecked(text)
                     f.writeText(text)
+                    DebugLog.d("map", "ok ${feats.size} features, ${text.length / 1024} KB, ${System.currentTimeMillis() - t0} ms from $ep")
                     return MapData(feats, "live", lat, lon, r)
                 } catch (e: Exception) {
                     err = e
+                    DebugLog.w("map", "$ep try $attempt: ${e.message}")
                     Thread.sleep(1500)
                 }
             }

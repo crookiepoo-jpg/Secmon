@@ -9,6 +9,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import com.example.secmon.core.DebugLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -40,6 +41,7 @@ object LocationTracker {
         if (prov == LocationManager.NETWORK_PROVIDER && old != null &&
             old.provider == LocationManager.GPS_PROVIDER && now - old.rx < 15_000
         ) return
+        if (old == null) DebugLog.d("gps", "first fix via $prov +/-${l.accuracy.toInt()} m")
         _fix.value = Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 50f, now, prov)
     }
 
@@ -49,6 +51,7 @@ object LocationTracker {
         if (ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
         val lm = ctx.getSystemService(LocationManager::class.java) ?: return
         started = true
+        DebugLog.d("gps", "listening for location")
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             runCatching {
                 if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 2000L, 1f, listener, Looper.getMainLooper())

@@ -3,6 +3,7 @@ package com.example.secmon
 import android.app.Activity
 import android.content.Context
 import com.example.secmon.cli.*
+import com.example.secmon.core.DebugLog
 import com.example.secmon.core.SessionManager
 import com.example.secmon.detect.AppAuditor
 import com.example.secmon.geo.LocationTracker
@@ -32,6 +33,7 @@ object AppGraph {
 
     fun init(ctx: Context) {
         if (::registry.isInitialized) return
+        DebugLog.attach(ctx)
         sessions.attach(ctx)
         Sightings.attach(ctx)
         LocationTracker.start(ctx)
