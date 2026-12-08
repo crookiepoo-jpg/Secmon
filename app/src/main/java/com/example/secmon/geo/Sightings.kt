@@ -26,7 +26,7 @@ object Sightings {
     data class Est(
         val kind: String, val id: String, val label: String, val lat: Double, val lon: Double,
         val best: Int, val n: Int, val flag: Boolean, val first: Long, val last: Long, val spreadM: Double,
-        val method: String = "centroid"
+        val method: String = "centroid", val lastRssi: Int = -100, val located: Boolean = false
     )
 
     private const val CAP = 20000
@@ -38,7 +38,8 @@ object Sightings {
     val version = MutableStateFlow(0)
 
     fun attach(ctx: Context) {
-        val f = File(ctx.filesDir, "sightings.tsv")
+        runCatching { File(ctx.filesDir, "sightings.tsv").delete() }
+        val f = File(ctx.filesDir, "sightings2.tsv")
         file = f
         if (!f.exists()) return
         val loaded = ArrayList<S>()
@@ -59,16 +60,18 @@ object Sightings {
     private fun line(s: S) =
         "${s.kind}\t${s.id}\t${s.label.replace(Regex("[\t\r\n]"), " ")}\t${s.rssi}\t${s.lat}\t${s.lon}\t${s.t}\t${if (s.flag) 1 else 0}\t${s.acc}\n"
 
-    fun record(kind: String, id: String, label: String, rssi: Int, flag: Boolean) {
-        val f = LocationTracker.fix.value ?: return
+    /** Pairs a reading with the GPS fix closest in time to when it was measured (atEl = elapsed-realtime ms). */
+    fun record(kind: String, id: String, label: String, rssi: Int, flag: Boolean, atEl: Long = android.os.SystemClock.elapsedRealtime()) {
+        val f = LocationTracker.nearest(atEl) ?: return
+        if (f.acc > 25f) return
         val now = System.currentTimeMillis()
-        if (f.acc > 25f || now - f.rx > 15_000) return
+        val t = now - (android.os.SystemClock.elapsedRealtime() - atEl)
         val k = "$kind|$id"
         val prev = lastBy[k]
-        if (prev != null && now - prev.t < 8_000 &&
+        if (prev != null && abs(t - prev.t) < 8_000 &&
             Geo.dist(prev.lat, prev.lon, f.lat, f.lon) < 4 && abs(prev.rssi - rssi) < 4
         ) return
-        val s = S(kind, id, label, rssi, f.lat, f.lon, now, flag, f.acc)
+        val s = S(kind, id, label, rssi, f.lat, f.lon, t, flag, f.acc)
         lastBy[k] = s
         synchronized(all) {
             all.add(s)
@@ -129,6 +132,14 @@ object Sightings {
             ext = max(ext, hypot(xs[i], ys[i]))
             cells.add(Math.floor(xs[i] / 5.0).toLong() * 100000L + Math.floor(ys[i] / 5.0).toLong())
         }
+        val picked = ArrayList<S>()
+        for (s in all) {
+            if (picked.none { Geo.dist(it.lat, it.lon, s.lat, s.lon) <= 10.0 }) {
+                picked.add(s)
+                if (picked.size >= 3) break
+            }
+        }
+        val located = picked.size >= 3
         val n = if (kind == "BLE") 2.4 else 2.8
         val p0 = if (kind == "BLE") -59.0 else -40.0
         var ex = 0.0
@@ -136,7 +147,7 @@ object Sightings {
         var method = "centroid"
         var err: Double
 
-        if (kind != "CELL" && use.size >= 6 && ext >= 12.0 && cells.size >= 4) {
+        if (located && kind != "CELL" && use.size >= 6 && ext >= 12.0 && cells.size >= 4) {
             fun cost(x: Double, y: Double): Double {
                 var sA = 0.0
                 for (i in use.indices) sA += use[i].rssi + 10 * n * log10(max(1.0, hypot(x - xs[i], y - ys[i])))
@@ -176,13 +187,17 @@ object Sightings {
             }
             ex = bx; ey = by; method = "fit"
             err = (3.0 + sqrt(bc) * 1.8 + 60.0 / (1.0 + ext / 5.0)).coerceIn(4.0, 80.0)
+        } else if (!located) {
+            // not enough spread to place it: only a distance from the latest reading, d = 10^((txPower - RSSI) / (10 n)), n = 2.5
+            method = "range"
+            err = 10.0.pow((p0 - last.rssi) / 25.0).coerceIn(3.0, 80.0)
         } else {
             val reach = 10.0.pow((p0 - best) / (10 * n))
             err = if (kind == "CELL") 150.0 else max(15.0, reach).coerceAtMost(100.0)
         }
         return Est(
             kind, last.id, last.label, cLat + ey / 110540.0, cLon + ex / mLon,
-            best, all.size, all.any { it.flag }, all.minOf { it.t }, all.maxOf { it.t }, err, method
+            best, all.size, all.any { it.flag }, all.minOf { it.t }, all.maxOf { it.t }, err, method, last.rssi, located
         )
     }
 

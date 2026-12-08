@@ -242,6 +242,7 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
         lines.add(
             when {
                 o.kind == "CELL" -> "tower position cannot be measured from signal strength"
+                !o.located -> "not placed yet: heard from fewer than 3 spots 10 m apart"
                 o.method == "fit" -> "method: signal-strength fit from several angles"
                 else -> "method: average of where heard. Walk around it, 15 m or more, to sharpen"
             }
@@ -326,7 +327,6 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var ests by remember { mutableStateOf<List<Sightings.Est>>(emptyList()) }
     LaunchedEffect(ver) { ests = withContext(Dispatchers.Default) { Sightings.estimates() } }
     var dots by remember { mutableStateOf(true) }
-    val samples = remember(ver) { Sightings.samples().takeLast(1500) }
     val approvedIds = remember(conns) {
         conns.filter { it.approved }.flatMap { listOfNotNull(it.details["bssid"], it.details["address"]) }.toSet()
     }
@@ -438,19 +438,24 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 if (rr > 40f) txt(textPaint, if (step < 100f) "${((b * step * 3.28f) / 5f).roundToInt() * 5} ft" else "$b blk", cx + 4f, cy - rr - 4f, Mx.Dim.copy(alpha = 0.8f).toArgb(), 10f)
             }
 
-            // signal heat
+            // signal heat: one soft blob per placed source, sized to its uncertainty, scaled so crowds don't saturate
             if ("HEAT" in layers) {
-                for (s in samples) {
-                    val show = (s.kind == "WIFI" && "WIFI" in layers) || (s.kind == "BLE" && "BLE" in layers) || (s.kind == "CELL" && "CELL" in layers)
-                    if (!show) continue
-                    val p = Offset(px(s.lon), py(s.lat))
-                    if (!vis(p)) continue
-                    val r = max(22f * ppm, 14f)
-                    val col = kindColor(s.kind)
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(col.copy(alpha = 0.04f + 0.2f * strength(s.rssi)), Color.Transparent), p, r),
-                        radius = r, center = p, blendMode = BlendMode.Plus
-                    )
+                for (kind in listOf("WIFI", "BLE", "CELL")) {
+                    if (kind !in layers) continue
+                    val list = ests.filter { it.kind == kind && it.located }
+                    if (list.isEmpty()) continue
+                    val norm = 1f / kotlin.math.sqrt(max(1f, list.size / 3f))
+                    val col = kindColor(kind)
+                    for (e in list) {
+                        val p = Offset(px(e.lon), py(e.lat))
+                        if (!vis(p)) continue
+                        val r = max(e.spreadM.toFloat() * ppm, 10f)
+                        val a = (0.06f + 0.18f * strength(e.best)) * norm
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(col.copy(alpha = a), Color.Transparent), p, r),
+                            radius = r, center = p, blendMode = BlendMode.Plus
+                        )
+                    }
                 }
             }
 
@@ -478,9 +483,15 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             for (e in ests) {
                 val on = (e.kind == "WIFI" && "WIFI" in layers) || (e.kind == "BLE" && "BLE" in layers) || (e.kind == "CELL" && "CELL" in layers)
                 if (!on) continue
+                val col = kindColor(e.kind)
+                if (!e.located) {
+                    // not enough readings to place it: a faint ring around you showing distance only
+                    if (System.currentTimeMillis() - e.last > 90_000) continue
+                    drawCircle(col.copy(alpha = 0.12f), e.spreadM.toFloat() * ppm, you, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                    continue
+                }
                 val p = Offset(px(e.lon), py(e.lat))
                 if (!vis(p)) continue
-                val col = kindColor(e.kind)
                 val sr = e.spreadM.toFloat() * ppm
                 if (sr > 6.dp.toPx()) {
                     drawCircle(col.copy(alpha = 0.06f), sr, p)
@@ -618,6 +629,9 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Text("$gps  |  map: $src  |  ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} roads", color = Mx.Dim, fontSize = 10.sp)
                     err?.let { Text("map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 10.sp) }
+                    if (ests.any { !it.located && it.kind == "WIFI" }) {
+                        Text("Walk slowly: Android allows about 4 Wi-Fi scans per 2 min. A source shows as a faint ring until heard from 3 spots 10 m apart.", color = Mx.Dim, fontSize = 9.sp)
+                    }
                     if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 10.sp)
                 }
             }

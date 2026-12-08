@@ -12,15 +12,23 @@ import android.os.Looper
 import com.example.secmon.core.DebugLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
 
 /** Keeps the best recent position. GPS wins over network position when both are fresh. */
 @SuppressLint("MissingPermission")
 object LocationTracker {
-    data class Fix(val lat: Double, val lon: Double, val acc: Float, val rx: Long, val provider: String)
+    data class Fix(val lat: Double, val lon: Double, val acc: Float, val rx: Long, val provider: String, val el: Long = 0L)
 
     private val _fix = MutableStateFlow<Fix?>(null)
     val fix: StateFlow<Fix?> = _fix
     private var started = false
+    private val history = ArrayList<Fix>()
+
+    /** The GPS fix closest in time to a moment (elapsed-realtime ms). Null if none within the gap. */
+    fun nearest(elapsedMs: Long, maxGapMs: Long = 4000L): Fix? = synchronized(history) {
+        history.filter { it.provider == LocationManager.GPS_PROVIDER }
+            .minByOrNull { abs(it.el - elapsedMs) }?.takeIf { abs(it.el - elapsedMs) <= maxGapMs }
+    }
     private var mgr: LocationManager? = null
 
     fun restart(ctx: Context) {
@@ -49,7 +57,12 @@ object LocationTracker {
             old.provider == LocationManager.GPS_PROVIDER && now - old.rx < 15_000
         ) return
         if (old == null) DebugLog.d("gps", "first fix via $prov +/-${l.accuracy.toInt()} m")
-        _fix.value = Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 50f, now, prov)
+        val nf = Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 50f, now, prov, l.elapsedRealtimeNanos / 1_000_000L)
+        synchronized(history) {
+            history.add(nf)
+            if (history.size > 150) history.subList(0, 50).clear()
+        }
+        _fix.value = nf
     }
 
     /** Safe to call repeatedly. Does nothing until location permission is granted. */

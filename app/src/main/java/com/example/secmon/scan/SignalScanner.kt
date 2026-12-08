@@ -6,7 +6,11 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -67,6 +71,10 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
         if (running) return
         running = true
         lastPoll = System.currentTimeMillis()
+        runCatching {
+            val f = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+            if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(scanReceiver, f, Context.RECEIVER_NOT_EXPORTED) else ctx.registerReceiver(scanReceiver, f)
+        }
         DebugLog.d("scan", "started (location=${has(Manifest.permission.ACCESS_FINE_LOCATION)})")
         startBle()
         sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)?.let {
@@ -77,6 +85,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
 
     fun stop() {
         running = false
+        runCatching { ctx.unregisterReceiver(scanReceiver) }
         DebugLog.d("scan", "stopped")
         main.removeCallbacks(poll)
         stopBle()
@@ -150,7 +159,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
             "first seen" to fmtTime(first),
             "last seen" to fmtTime(now)
         )
-        Sightings.record("BLE", addr, name.ifEmpty { addr }, r.rssi, tracker != null)
+        Sightings.record("BLE", addr, name.ifEmpty { addr }, r.rssi, tracker != null, r.timestampNanos / 1_000_000L)
         val id = live(bleIds, addr)
         if (id == null) {
             bleFirst[addr] = now
@@ -167,6 +176,12 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
     }
 
     // ---- Wi-Fi ----
+    private val scanReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (running) runCatching { wifi?.scanResults?.let { handleWifi(it) } }
+        }
+    }
+
     private val poll = object : Runnable {
         override fun run() {
             if (!running) return
@@ -212,7 +227,8 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
                 "frequency" to "${r.frequency} MHz",
                 "security" to r.capabilities.orEmpty()
             )
-            Sightings.record("WIFI", bssid, label, r.level, twin)
+            val ageMs = (SystemClock.elapsedRealtimeNanos() / 1000L - r.timestamp) / 1000L
+            if (ageMs in 0..30_000L) Sightings.record("WIFI", bssid, label, r.level, twin, SystemClock.elapsedRealtime() - ageMs)
             val id = live(wifiIds, bssid)
             val reason = if (twin) "possible evil twin: open copy of a secured network name" else null
             if (id == null) {

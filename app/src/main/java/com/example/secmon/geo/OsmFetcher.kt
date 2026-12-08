@@ -2,6 +2,7 @@ package com.example.secmon.geo
 
 import android.content.Context
 import com.example.secmon.core.DebugLog
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -21,10 +22,14 @@ object OsmFetcher {
         "https://overpass-api.de/api/interpreter"
     )
 
-    private fun query(lat: Double, lon: Double, r: Int): String {
+    private fun bbox(lat: Double, lon: Double, r: Int): String {
         val dLat = r / 110540.0
         val dLon = r / (111320.0 * Math.cos(Math.toRadians(lat)))
-        val a = "(" + String.format(Locale.US, "%.6f,%.6f,%.6f,%.6f", lat - dLat, lon - dLon, lat + dLat, lon + dLon) + ")"
+        return "(" + String.format(Locale.US, "%.6f,%.6f,%.6f,%.6f", lat - dLat, lon - dLon, lat + dLat, lon + dLon) + ")"
+    }
+
+    private fun query(lat: Double, lon: Double, r: Int): String {
+        val a = bbox(lat, lon, r)
         return "[out:json][timeout:20];(" +
             "way[\"highway\"]$a;way[\"building\"]$a;way[\"waterway\"]$a;way[\"natural\"=\"water\"]$a;" +
             "way[\"leisure\"~\"park|garden|pitch|playground|golf_course\"]$a;" +
@@ -69,10 +74,30 @@ object OsmFetcher {
             for (attempt in 1..1) {
                 try {
                     val t0 = System.currentTimeMillis()
-                    val text = post(ep, query(lat, lon, r))
-                    val feats = parseChecked(text)
+                    var text = post(ep, query(lat, lon, r))
+                    var feats = parseChecked(text)
+                    if (feats.none { it.kind == "BUILDING" }) {
+                        // the big query can come back without buildings: ask for them on their own and merge
+                        runCatching {
+                            val t2 = post(ep, "[out:json][timeout:20];way[\"building\"]${bbox(lat, lon, r)};out geom qt;")
+                            val extra = parseChecked(t2)
+                            if (extra.isNotEmpty()) {
+                                val j1 = JSONObject(text)
+                                val arr = j1.optJSONArray("elements") ?: JSONArray()
+                                val a2 = JSONObject(t2).optJSONArray("elements") ?: JSONArray()
+                                for (q in 0 until a2.length()) arr.put(a2.get(q))
+                                j1.put("elements", arr)
+                                text = j1.toString()
+                                feats = parseChecked(text)
+                            }
+                        }
+                    }
                     f.writeText(text)
-                    DebugLog.d("map", "ok ${feats.size} features, ${text.length / 1024} KB, ${System.currentTimeMillis() - t0} ms from $ep")
+                    DebugLog.d(
+                        "map",
+                        "ok ${feats.size} features (${feats.count { it.kind == "BUILDING" }} buildings, ${feats.count { it.kind == "ROAD" }} roads), " +
+                            "${text.length / 1024} KB, ${System.currentTimeMillis() - t0} ms from $ep"
+                    )
                     return MapData(feats, "live", lat, lon, r)
                 } catch (e: Exception) {
                     err = e
