@@ -12,7 +12,7 @@ import java.util.Locale
 
 /** Downloads street, building and landmark data from OpenStreetMap (Overpass API) and keeps a copy for offline use. */
 object OsmFetcher {
-    class Feature(val kind: String, val sub: String, val name: String, val info: String, val pts: DoubleArray)
+    class Feature(val kind: String, val sub: String, val name: String, val info: String, val pts: DoubleArray, val addr: String = "")
     class MapData(val features: List<Feature>, val source: String, val lat0: Double, val lon0: Double, val radius: Int)
 
     private val endpoints = listOf(
@@ -118,9 +118,10 @@ object OsmFetcher {
             val tags = e.optJSONObject("tags") ?: JSONObject()
             val name = tags.optString("name", "")
             val info = infoKeys.mapNotNull { k -> tags.optString(k, "").takeIf { it.isNotEmpty() }?.let { "$k=$it" } }.joinToString(", ")
+            val addr = listOf(tags.optString("addr:housenumber", ""), tags.optString("addr:street", "")).filter { it.isNotEmpty() }.joinToString(" ")
             if (e.optString("type") == "node") {
                 val c = classifyNode(tags) ?: continue
-                out.add(Feature(c.first, c.second, name, info, doubleArrayOf(e.optDouble("lat"), e.optDouble("lon"))))
+                out.add(Feature(c.first, c.second, name, info, doubleArrayOf(e.optDouble("lat"), e.optDouble("lon")), addr))
             } else {
                 val g = e.optJSONArray("geometry") ?: continue
                 if (g.length() < 2) continue
@@ -131,7 +132,7 @@ object OsmFetcher {
                     pts[2 * j] = p.getDouble("lat")
                     pts[2 * j + 1] = p.getDouble("lon")
                 }
-                out.add(Feature(c.first, c.second, name, info, pts))
+                out.add(Feature(c.first, c.second, name, info, pts, addr))
             }
         }
         return out

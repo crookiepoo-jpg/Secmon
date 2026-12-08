@@ -54,7 +54,7 @@ object LocationTracker {
         DebugLog.d("gps", "listening for location")
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             runCatching {
-                if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 2000L, 1f, listener, Looper.getMainLooper())
+                if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 1000L, 0f, listener, Looper.getMainLooper())
             }
             runCatching { lm.getLastKnownLocation(p)?.let { if (_fix.value == null) accept(it) } }
         }

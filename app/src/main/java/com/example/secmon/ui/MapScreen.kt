@@ -64,6 +64,7 @@ import com.example.secmon.core.fmtTime
 import com.example.secmon.geo.Geo
 import com.example.secmon.geo.LocationTracker
 import com.example.secmon.geo.OsmFetcher
+import com.example.secmon.geo.PlaceContext
 import com.example.secmon.geo.Sightings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,6 +81,8 @@ private val C_CAM = Color(0xFFEF4444)
 private val C_POI = Color(0xFF94A3B8)
 private val C_WATER = Color(0xFF38BDF8)
 private val C_PARK = Color(0xFF22C55E)
+
+private val radiusOptions = listOf(30 to "100ft", 100 to "1", 200 to "2", 300 to "3", 400 to "4", 500 to "5", 600 to "6")
 
 private class Pick(val title: String, val color: Color, val lines: List<String>)
 private class Hit(val at: Offset, val obj: Any)
@@ -217,14 +220,21 @@ private fun Chip(text: String, color: Color, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.secmon.model.Connection>): Pick {
+private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.secmon.model.Connection>, md: OsmFetcher.MapData?): Pick {
     val lines = ArrayList<String>()
     if (o is Sightings.Est) {
         lines.add(kindName(o.kind))
         lines.add("id: ${o.id}")
         lines.add("best signal: ${o.best} dBm")
         lines.add("heard ${o.n} times, ${fmtTime(o.first)} to ${fmtTime(o.last)}")
-        lines.add("position +/- ${o.spreadM.roundToInt().coerceAtLeast(5)} m (estimated from where you heard it)")
+        lines.add("estimated error +/- ${o.spreadM.roundToInt()} m, ${o.n} samples")
+        lines.add(
+            when {
+                o.kind == "CELL" -> "tower position cannot be measured from signal strength"
+                o.method == "fit" -> "method: signal-strength fit from several angles"
+                else -> "method: average of where heard. Walk around it, 15 m or more, to sharpen"
+            }
+        )
         if (fx != null) lines.add("${Geo.dist(fx.lat, fx.lon, o.lat, o.lon).roundToInt()} m ${Geo.dir(fx.lat, fx.lon, o.lat, o.lon)} of you")
         val c = conns.firstOrNull { it.details["bssid"] == o.id || it.details["address"] == o.id }
         if (c != null) {
@@ -232,6 +242,10 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
             for (k in listOf("security", "frequency", "proximity", "tracker")) c.details[k]?.let { lines.add("$k: $it") }
         }
         if (o.flag) lines.add("! flagged as suspicious")
+        if (md != null && o.kind != "CELL") {
+            lines.add("public map context:")
+            PlaceContext.lines(md, o.lat, o.lon, if (o.kind == "WIFI" && o.label != "<hidden>") o.label else null).forEach { lines.add("  $it") }
+        }
         return Pick(o.label.ifEmpty { o.id }, if (o.flag) C_CAM else kindColor(o.kind), lines)
     }
     val f = o as OsmFetcher.Feature
@@ -249,7 +263,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
     val ver by Sightings.version.collectAsState()
     val conns by AppGraph.sessions.connections.collectAsState()
 
-    var blocks by remember { mutableStateOf(4) }
+    var radiusM by remember { mutableStateOf(300) }
     var data by remember { mutableStateOf<OsmFetcher.MapData?>(null) }
     var loading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -263,22 +277,25 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
     val hits = remember { ArrayList<Hit>() }
     val fixState = androidx.compose.runtime.rememberUpdatedState(fix)
     val connState = androidx.compose.runtime.rememberUpdatedState(conns)
+    val dataState = androidx.compose.runtime.rememberUpdatedState(data)
     val textPaint = remember { android.graphics.Paint().apply { isAntiAlias = true; typeface = android.graphics.Typeface.MONOSPACE } }
 
     LaunchedEffect(Unit) { LocationTracker.start(ctx) }
 
     val cellKey = fix?.let { (it.lat * 1200).roundToInt() to (it.lon * 1200).roundToInt() }
-    LaunchedEffect(blocks, cellKey, reload) {
+    LaunchedEffect(radiusM, cellKey, reload) {
         val f = LocationTracker.fix.value ?: return@LaunchedEffect
         loading = true
         err = null
-        val r = withContext(Dispatchers.IO) { runCatching { OsmFetcher.fetch(ctx, f.lat, f.lon, blocks * 100) } }
+        val r = withContext(Dispatchers.IO) { runCatching { OsmFetcher.fetch(ctx, f.lat, f.lon, max(radiusM, 150)) } }
         r.onSuccess { data = it }.onFailure { err = it.message ?: "map download failed" }
         loading = false
     }
 
     val ld = remember(data) { data?.let { buildLayers(it) } }
-    val ests = remember(ver) { Sightings.estimates() }
+    var ests by remember { mutableStateOf<List<Sightings.Est>>(emptyList()) }
+    LaunchedEffect(ver) { ests = withContext(Dispatchers.Default) { Sightings.estimates() } }
+    var dots by remember { mutableStateOf(true) }
     val samples = remember(ver) { Sightings.samples().takeLast(1500) }
     val approvedIds = remember(conns) {
         conns.filter { it.approved }.flatMap { listOfNotNull(it.details["bssid"], it.details["address"]) }.toSet()
@@ -320,7 +337,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                                 val d = kotlin.math.sqrt(dx * dx + dy * dy)
                                 if (d < bd) { bd = d; best = h }
                             }
-                            sel = best?.let { pickFor(it.obj, fixState.value, connState.value) }
+                            sel = best?.let { pickFor(it.obj, fixState.value, connState.value, dataState.value) }
                         }
                     )
                 }
@@ -329,8 +346,9 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
             val fx = fix ?: return@Canvas
             val w = size.width
             val h = size.height
-            val radiusM = blocks * 100f
-            val ppm = (minOf(w, h) / 2f * 0.9f) / radiusM * zoom
+            val rM = radiusM.toFloat()
+            val step = if (radiusM < 100) 10f else 100f
+            val ppm = (minOf(w, h) / 2f * 0.9f) / rM * zoom
             val cx = w / 2f + pan.x
             val cy = h / 2f + pan.y
             val you = Offset(cx, cy)
@@ -341,8 +359,8 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
 
             // block grid
             for (k in -20..20) {
-                val gx = cx + k * 100f * ppm
-                val gy = cy + k * 100f * ppm
+                val gx = cx + k * step * ppm
+                val gy = cy + k * step * ppm
                 if (gx in 0f..w) drawLine(Mx.Line.copy(alpha = 0.3f), Offset(gx, 0f), Offset(gx, h), 1f)
                 if (gy in 0f..h) drawLine(Mx.Line.copy(alpha = 0.3f), Offset(0f, gy), Offset(w, gy), 1f)
             }
@@ -379,13 +397,14 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
 
             // range rings, one per block
             val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
-            for (b in 1..blocks) {
-                val rr = b * 100f * ppm
+            val nRings = (rM / step).roundToInt().coerceAtLeast(1)
+            for (b in 1..nRings) {
+                val rr = b * step * ppm
                 drawCircle(
-                    Mx.Phosphor.copy(alpha = if (b == blocks) 0.4f else 0.14f), rr, you,
+                    Mx.Phosphor.copy(alpha = if (b == nRings) 0.4f else 0.14f), rr, you,
                     style = Stroke(width = 1.dp.toPx(), pathEffect = dash)
                 )
-                if (rr > 40f) txt(textPaint, "$b blk", cx + 4f, cy - rr - 4f, Mx.Dim.copy(alpha = 0.8f).toArgb(), 10f)
+                if (rr > 40f) txt(textPaint, if (step < 100f) "${((b * step * 3.28f) / 5f).roundToInt() * 5} ft" else "$b blk", cx + 4f, cy - rr - 4f, Mx.Dim.copy(alpha = 0.8f).toArgb(), 10f)
             }
 
             // signal heat
@@ -431,9 +450,10 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                 val p = Offset(px(e.lon), py(e.lat))
                 if (!vis(p)) continue
                 val col = kindColor(e.kind)
-                val sr = max(e.spreadM, 6.0).toFloat() * ppm
-                if (sr > 14.dp.toPx()) {
-                    drawCircle(col.copy(alpha = 0.3f), sr, p, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                val sr = e.spreadM.toFloat() * ppm
+                if (sr > 6.dp.toPx()) {
+                    drawCircle(col.copy(alpha = 0.06f), sr, p)
+                    drawCircle(col.copy(alpha = 0.35f), sr, p, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
                 }
                 val r = (4f + 4f * strength(e.best)).dp.toPx()
                 val approved = e.id in approvedIds
@@ -441,8 +461,16 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                 if (e.flag) {
                     drawCircle(C_CAM.copy(alpha = (1f - pulse) * 0.6f), r * (1.5f + 2.5f * pulse), p, style = Stroke(width = 2.dp.toPx()))
                 }
-                marker(e.kind, p, r, col, ring)
-                if (zoom >= 1.6f) txt(textPaint, e.label.take(16), p.x + r * 1.6f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 9f)
+                if (dots) {
+                    val dr = 4.5.dp.toPx()
+                    val conf = if (e.spreadM <= 10) 1f else if (e.spreadM <= 25) 0.75f else 0.5f
+                    drawCircle(Color.Black, dr + 1.5.dp.toPx(), p)
+                    drawCircle(col.copy(alpha = conf), dr, p)
+                    if (ring != null) drawCircle(ring, dr + 4.dp.toPx(), p, style = Stroke(width = 1.5.dp.toPx()))
+                } else {
+                    marker(e.kind, p, r, col, ring)
+                }
+                if (zoom >= 1.6f) txt(textPaint, "${e.label.take(14)} +/-${e.spreadM.roundToInt()}m", p.x + r * 1.6f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 9f)
                 hits.add(Hit(p, e))
             }
 
@@ -455,14 +483,14 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
             drawCircle(Mx.Phosphor, 6.dp.toPx(), you)
 
             // scale bar
-            val opts = listOf(10f, 25f, 50f, 100f, 200f, 500f)
+            val opts = listOf(5f, 10f, 25f, 50f, 100f, 200f, 500f)
             val m = opts.lastOrNull { it * ppm <= 110.dp.toPx() } ?: opts.first()
             val bx = 16.dp.toPx()
             val by = h * 0.66f
             drawLine(Mx.Phosphor, Offset(bx, by), Offset(bx + m * ppm, by), 2.dp.toPx())
             drawLine(Mx.Phosphor, Offset(bx, by - 5.dp.toPx()), Offset(bx, by + 5.dp.toPx()), 2.dp.toPx())
             drawLine(Mx.Phosphor, Offset(bx + m * ppm, by - 5.dp.toPx()), Offset(bx + m * ppm, by + 5.dp.toPx()), 2.dp.toPx())
-            txt(textPaint, "${m.toInt()} m", bx, by - 10.dp.toPx(), Mx.Phosphor.toArgb(), 10f)
+            txt(textPaint, if (radiusM < 100) "${m.toInt()} m / ${(m * 3.28f).roundToInt()} ft" else "${m.toInt()} m", bx, by - 10.dp.toPx(), Mx.Phosphor.toArgb(), 10f)
             txt(textPaint, "N ^", w - 40.dp.toPx(), by, Mx.Phosphor.toArgb(), 11f)
         }
 
@@ -489,11 +517,16 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                             contentPadding = PaddingValues(horizontal = 6.dp)
                         ) { Text("[geojson]", color = Mx.Phosphor, fontSize = 12.sp) }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)) {
-                        Text("radius", color = Mx.Dim, fontSize = 11.sp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
+                    ) {
+                        Text("range", color = Mx.Dim, fontSize = 11.sp)
                         Spacer(Modifier.width(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (b in 3..6) Chip("$b", Mx.Phosphor, blocks == b) { blocks = b }
+                            for ((mt, lab) in radiusOptions) Chip(lab, Mx.Phosphor, radiusM == mt) {
+                                radiusM = mt; zoom = 1f; pan = Offset.Zero
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         Text("blocks", color = Mx.Dim, fontSize = 11.sp)
@@ -508,6 +541,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit, onOpenLog: (
                 Chip("Buildings ${ld?.nBld ?: 0}", Mx.Dim, "BLD" in layers) { toggle("BLD") }
                 Chip("Roads ${ld?.nRoad ?: 0}", Mx.Phosphor, "ROAD" in layers) { toggle("ROAD") }
                 Chip("Heat", Mx.Amber, "HEAT" in layers) { toggle("HEAT") }
+                Chip(if (dots) "Dots" else "Icons", Mx.Phosphor, true) { dots = !dots }
                 Chip("Places", C_POI, "POI" in layers) { toggle("POI") }
             }
         }
