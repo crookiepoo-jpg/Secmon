@@ -554,7 +554,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                     for (e in list) {
                         val p = Offset(px(e.lon), py(e.lat))
                         if (!vis(p)) continue
-                        val r = max(e.spreadM.toFloat() * ppm, 10f)
+                        val r = e.spreadM.toFloat().times(ppm).coerceIn(10f, 90.dp.toPx())
                         val a = (0.06f + 0.18f * strength(e.best)) * norm
                         drawCircle(col.copy(alpha = a * 0.5f), r, p, blendMode = BlendMode.Plus)
                         drawCircle(col.copy(alpha = a * 0.6f), r * 0.6f, p, blendMode = BlendMode.Plus)
@@ -650,7 +650,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("<", color = Mx.Dim, fontSize = 12.sp)
                         }
-                        Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
                         TextButton(onClick = { legendOn = !legendOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[key]", color = Mx.Dim, fontSize = 12.sp)
                         }
@@ -750,6 +750,9 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                     Text("$gps | $src | ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} rd", color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
                     fix?.let {
                         if (it.acc > 25f) Text("GPS +/- ${it.acc.roundToInt()} m is too weak to place sources (needs 25 m or better). Move near a window or outside. Sources still show in [list].", color = Mx.Amber, fontSize = 11.sp)
+                    }
+                    if (data != null && (ld?.nBld ?: 0) == 0) {
+                        Text("No buildings in the map data. Tap [sync] to download again.", color = Mx.Dim, fontSize = 11.sp)
                     }
                     err?.let { Text("map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 11.sp) }
                     if (ests.any { !it.located && it.kind == "WIFI" }) {

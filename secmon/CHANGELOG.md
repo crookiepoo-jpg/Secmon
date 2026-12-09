@@ -1,0 +1,19 @@
+# SecMon changelog
+
+## 0.23
+- Map: cell glow capped, title no longer wraps, map cache bumped so buildings re-download, hint when no buildings.
+- Home: filter tabs scroll instead of wrapping ("OTHER" no longer splits).
+
+## 0.22
+- Map details card is compact and scrolls; bottom status is one line.
+
+## 0.21
+- Map: `[list]` of everything heard (works without GPS placement), tap to focus; `[layers]` toggle; `Center` chip;
+  cheaper glow drawing; weak-GPS warning.
+
+## 0.20
+- `[copy token]` button, `[adb]` hookup panel (auto-finds pairing and connect ports), `sec adb info`, `scripts/adbhook.sh`.
+
+## 0.19
+- In-app perf and UX audit: `sec perf`, Diagnostics `[perf]`, `scripts/uxcheck.sh`.
+- 11 sp minimum text, 40 dp chips, battery-friendly BLE/GPS/animations.

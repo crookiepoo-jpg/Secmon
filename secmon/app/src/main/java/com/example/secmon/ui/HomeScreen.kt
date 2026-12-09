@@ -213,10 +213,10 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                 }
             }
 
-            Row {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
                 FILTERS.forEach { f ->
-                    TextButton(onClick = { filter = f }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text(f, color = if (filter == f) Mx.Phosphor else Mx.Dim, fontSize = 11.sp)
+                    TextButton(onClick = { filter = f }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(f, color = if (filter == f) Mx.Phosphor else Mx.Dim, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
