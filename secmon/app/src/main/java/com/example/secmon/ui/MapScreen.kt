@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.heightIn
@@ -736,7 +737,9 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                                 Text("[x]", color = Mx.Dim, fontSize = 12.sp)
                             }
                         }
-                        for (l in p.lines) Text(l, color = if (l.startsWith("!")) Mx.Amber else Mx.Dim, fontSize = 11.sp)
+                        Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
+                            for (l in p.lines) Text(l, color = if (l.startsWith("!")) Mx.Amber else Mx.Dim, fontSize = 11.sp)
+                        }
                     }
                 }
             }
@@ -744,13 +747,13 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 val src = data?.source ?: "no map yet"
                 val gps = fix?.let { "GPS +/- ${it.acc.roundToInt()} m" } ?: "waiting for location"
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text("$gps  |  map: $src  |  ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} roads", color = Mx.Dim, fontSize = 11.sp)
+                    Text("$gps | $src | ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} rd", color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
                     fix?.let {
                         if (it.acc > 25f) Text("GPS +/- ${it.acc.roundToInt()} m is too weak to place sources (needs 25 m or better). Move near a window or outside. Sources still show in [list].", color = Mx.Amber, fontSize = 11.sp)
                     }
                     err?.let { Text("map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 11.sp) }
                     if (ests.any { !it.located && it.kind == "WIFI" }) {
-                        Text("Walk slowly: Android allows about 4 Wi-Fi scans per 2 min. A source shows as a faint ring until heard from 3 spots 10 m apart.", color = Mx.Dim, fontSize = 11.sp)
+                        Text("Unplaced sources: walk 10 m+ around them. See [list].", color = Mx.Dim, fontSize = 11.sp)
                     }
                     if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 11.sp)
                 }
