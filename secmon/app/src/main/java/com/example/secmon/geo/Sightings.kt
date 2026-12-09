@@ -30,6 +30,15 @@ object Sightings {
     )
 
     private const val CAP = 20000
+
+    /** What is being heard right now, even when GPS is too weak to place it. */
+    data class Live(val kind: String, val id: String, val label: String, val rssi: Int, val t: Long)
+    private val liveMap = ConcurrentHashMap<String, Live>()
+    fun live(): List<Live> {
+        val cut = System.currentTimeMillis() - 600_000L
+        liveMap.values.removeIf { it.t < cut }
+        return liveMap.values.toList()
+    }
     private val all = ArrayList<S>()
     private val lastBy = ConcurrentHashMap<String, S>()
     private val io = Executors.newSingleThreadExecutor()
@@ -62,6 +71,7 @@ object Sightings {
 
     /** Pairs a reading with the GPS fix closest in time to when it was measured (atEl = elapsed-realtime ms). */
     fun record(kind: String, id: String, label: String, rssi: Int, flag: Boolean, atEl: Long = android.os.SystemClock.elapsedRealtime()) {
+        liveMap["$kind|$id"] = Live(kind, id, label, rssi, System.currentTimeMillis())
         val f = LocationTracker.nearest(atEl) ?: return
         if (f.acc > 25f) return
         com.example.secmon.core.PerfAudit.count("samples.saved")
