@@ -17,3 +17,10 @@ class PerfCmd(private val ctx: Context) : Command {
         return CommandResult(r.text, r.json)
     }
 }
+
+/** `sec adb info` prints the live pairing and connect addresses found on this phone (used by adbhook.sh). */
+class AdbInfoCmd : Command {
+    override val name = "adb info"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args) = CommandResult(com.example.secmon.core.AdbHelper.info())
+}

@@ -55,7 +55,7 @@ object AppGraph {
             register(ConnShowCmd(sessions)); register(ConnEndCmd(sessions)); register(ConnBlockCmd(sessions))
             register(SniffStatusCmd()); register(SniffDnsCmd()); register(SniffAppsCmd())
             register(ScanStatusCmd(sessions)); register(NetAuditCmd(net)); register(PermsAuditCmd(apps))
-            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli)); register(PerfCmd(ctx))
+            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli)); register(PerfCmd(ctx)); register(AdbInfoCmd())
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")
         IntegrityChecker(ctx).run().filter { it.value }.forEach { (k, _) ->

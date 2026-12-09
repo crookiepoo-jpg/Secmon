@@ -74,6 +74,8 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
     var selected by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
+    var adbOpen by remember { mutableStateOf(false) }
+    val clip = LocalContext.current
 
     fun run() {
         if (input.isBlank()) return
@@ -135,6 +137,19 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text(if (bridgeOn) "[bridge:ON]" else "[bridge:off]", color = if (bridgeOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
+                TextButton(
+                    onClick = {
+                        val t = AppGraph.cli.token()
+                        clip.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText("secmon token", t))
+                        output = "Token copied. In Termux: echo (paste) > ~/.secmon_token"
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[copy token]", color = Mx.Phosphor, fontSize = 12.sp) }
+                TextButton(
+                    onClick = { adbOpen = !adbOpen },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[adb]", color = if (adbOpen) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
                 TextButton(
                     onClick = { AppGraph.audit(); output = "Audit started. New findings will appear in the list." },
                     contentPadding = PaddingValues(horizontal = 6.dp)
@@ -210,6 +225,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                 items(shown, key = { it.id }) { ConnRow(it) { selected = it.id } }
             }
 
+            if (adbOpen) AdbPanel(onClose = { adbOpen = false })
             if (output.isNotEmpty()) {
                 Text(
                     output,
