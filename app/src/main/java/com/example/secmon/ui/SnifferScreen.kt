@@ -227,7 +227,7 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
                     if (sel.flag != null) DetailLine("! ${sel.flag}", Mx.Amber)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        hexdump(sel.raw), color = Mx.Dim, fontSize = 9.sp, fontFamily = FontFamily.Monospace,
+                        hexdump(sel.raw), color = Mx.Dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.horizontalScroll(rememberScrollState())
                     )
                 }
@@ -266,20 +266,20 @@ private fun PktRow(p: Pkt, t0: Long, onClick: () -> Unit) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(c))
         Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${p.no}", fontSize = 10.sp, color = Mx.Dim, modifier = Modifier.width(38.dp))
+                Text("${p.no}", fontSize = 11.sp, color = Mx.Dim, modifier = Modifier.width(38.dp))
                 Text("${if (p.out) "↑" else "↓"} ${p.proto}", fontSize = 11.sp, color = c, modifier = Modifier.width(60.dp))
                 Text(
-                    "${p.src}:${p.sport} → ${p.dst}:${p.dport}", fontSize = 10.sp, color = Mx.Phosphor,
+                    "${p.src}:${p.sport} → ${p.dst}:${p.dport}", fontSize = 11.sp, color = Mx.Phosphor,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
             }
             Text(
                 (if (p.flag != null) "! " else "") + p.info,
-                fontSize = 10.sp, color = if (p.flag != null) Mx.Amber else Mx.Dim, maxLines = 2, overflow = TextOverflow.Ellipsis
+                fontSize = 11.sp, color = if (p.flag != null) Mx.Amber else Mx.Dim, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             Text(
                 "+${"%.3f".format((p.time - t0) / 1000.0)}s · ${p.length} B · ${p.app}",
-                fontSize = 9.sp, color = Mx.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis
+                fontSize = 11.sp, color = Mx.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
     }

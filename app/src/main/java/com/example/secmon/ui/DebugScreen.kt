@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ fun DebugScreen(onBack: () -> Unit) {
     val feed by UpdateChannel.lastResult.collectAsState()
     var level by remember { mutableStateOf("ALL") }
     var note by remember { mutableStateOf("") }
+    var perf by remember { mutableStateOf<String?>(null) }
 
     val all = remember(ver) { DebugLog.entries() }
     val shown = remember(ver, level) {
@@ -111,6 +113,12 @@ fun DebugScreen(onBack: () -> Unit) {
                 TextButton(onClick = { thread { note = DebugLog.save(ctx) } }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[save]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
+                TextButton(onClick = {
+                    perf = "measuring..."
+                    thread { perf = com.example.secmon.core.PerfAudit.report(ctx).text }
+                }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("[perf]", color = Mx.Phosphor, fontSize = 12.sp)
+                }
                 TextButton(onClick = { ping() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[test map]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
@@ -122,8 +130,8 @@ fun DebugScreen(onBack: () -> Unit) {
                 }
             }
             Text("> DIAGNOSTICS_", color = Mx.Phosphor, fontSize = 18.sp, modifier = Modifier.padding(vertical = 4.dp))
-            Text("health: $health", color = Mx.Dim, fontSize = 10.sp)
-            Text("update feed: $feed", color = Mx.Dim, fontSize = 10.sp)
+            Text("health: $health", color = Mx.Dim, fontSize = 11.sp)
+            Text("update feed: $feed", color = Mx.Dim, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (l in listOf("ALL", "THIS RUN", "WARN", "ERR")) {
                     TextButton(onClick = { level = l }, contentPadding = PaddingValues(horizontal = 6.dp)) {
@@ -131,14 +139,29 @@ fun DebugScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            Text("${shown.size} lines", color = Mx.Dim, fontSize = 10.sp)
+            Text("${shown.size} lines", color = Mx.Dim, fontSize = 11.sp)
             if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
-            LazyColumn(
+            val pr = perf
+            if (pr != null) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)
+                        .background(Mx.Panel.copy(alpha = 0.9f)).border(1.dp, Mx.Line).padding(8.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(pr, color = Mx.Phosphor, fontSize = 11.sp)
+                    Row {
+                        TextButton(onClick = { perf = null }) { Text("[close]", color = Mx.Dim, fontSize = 12.sp) }
+                        TextButton(onClick = {
+                            com.example.secmon.core.PerfAudit.reset(); perf = "window reset. Use the app, then tap [perf]."
+                        }) { Text("[reset]", color = Red, fontSize = 12.sp) }
+                    }
+                }
+            } else LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)
                     .background(Mx.Panel.copy(alpha = 0.9f)).border(1.dp, Mx.Line).padding(8.dp)
             ) {
                 items(shown) { e ->
-                    Text(DebugLog.line(e), color = colorOf(e.level), fontSize = 10.sp, modifier = Modifier.padding(vertical = 2.dp))
+                    Text(DebugLog.line(e), color = colorOf(e.level), fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
                 }
             }
         }

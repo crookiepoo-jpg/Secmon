@@ -38,6 +38,7 @@ object AppGraph {
         if (::registry.isInitialized) return
         appCtx = ctx.applicationContext
         DebugLog.attach(ctx)
+        com.example.secmon.core.PerfAudit.attach(ctx)
         sessions.attach(ctx)
         Sightings.attach(ctx)
         LocationTracker.start(ctx)
@@ -54,7 +55,7 @@ object AppGraph {
             register(ConnShowCmd(sessions)); register(ConnEndCmd(sessions)); register(ConnBlockCmd(sessions))
             register(SniffStatusCmd()); register(SniffDnsCmd()); register(SniffAppsCmd())
             register(ScanStatusCmd(sessions)); register(NetAuditCmd(net)); register(PermsAuditCmd(apps))
-            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli))
+            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli)); register(PerfCmd(ctx)); register(AdbInfoCmd())
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")
         IntegrityChecker(ctx).run().filter { it.value }.forEach { (k, _) ->
@@ -107,6 +108,7 @@ object AppGraph {
         } else {
             scanner.stop(); nfc.disable(activity)
         }
+        LocationTracker.hold(appCtx, "scan", on)
         scanOn.value = on
     }
 

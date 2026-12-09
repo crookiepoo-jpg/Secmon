@@ -1,5 +1,9 @@
 # SecMon changelog
 
+## 0.24
+- Packaging fix: zip now unpacks straight into the project (0.19 to 0.23 were nested in a secmon/ folder).
+
+
 ## 0.23
 - Map: cell glow capped, title no longer wraps, map cache bumped so buildings re-download, hint when no buildings.
 - Home: filter tabs scroll instead of wrapping ("OTHER" no longer splits).

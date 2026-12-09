@@ -116,7 +116,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
         }
         bleCallback = cb
         try {
-            adapter.bluetoothLeScanner?.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+            adapter.bluetoothLeScanner?.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), cb)
         } catch (e: Exception) {
             bleCallback = null
         }
@@ -144,6 +144,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
     }
 
     private fun handleBle(r: ScanResult) {
+        com.example.secmon.core.PerfAudit.count("ble.results")
         val addr = r.device.address ?: return
         if (sessions.isBlocked(addr)) return
         val now = System.currentTimeMillis()
@@ -200,6 +201,7 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
         try {
             wm.startScan()
             val results = wm.scanResults ?: return
+            com.example.secmon.core.PerfAudit.count("wifi.sweeps")
             handleWifi(results)
         } catch (e: Exception) {
             DebugLog.e("scan", "wifi scan failed", e)

@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
             MatrixTheme {
                 var page by remember { mutableStateOf("home") }
                 BackHandler(enabled = page != "home") { page = "home" }
+                androidx.compose.runtime.SideEffect { com.example.secmon.core.PerfAudit.screen = page }
                 if (page == "log") {
                     DebugScreen(onBack = { page = "home" })
                 } else if (page == "map") {

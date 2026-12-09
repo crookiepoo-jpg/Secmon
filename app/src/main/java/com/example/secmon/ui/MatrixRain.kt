@@ -31,10 +31,13 @@ fun MatrixRain(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(12000, easing = LinearEasing), RepeatMode.Restart),
         label = "t"
     )
+    // Redraw at ~12 fps instead of every frame: invalidates only when the step changes.
+    val step by remember { androidx.compose.runtime.derivedStateOf { (time * 144f).toInt() } }
     val cols = 16
     val trail = 10
 
     Canvas(modifier) {
+        val time = step / 144f
         val cellW = size.width / cols
         val cellH = cellW * 1.4f
         paint.textSize = cellW * 0.9f

@@ -74,6 +74,8 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
     var selected by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
+    var adbOpen by remember { mutableStateOf(false) }
+    val clip = LocalContext.current
 
     fun run() {
         if (input.isBlank()) return
@@ -81,8 +83,10 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
         input = ""
     }
 
-    val shown = conns.filter { matches(it, filter) && (stateFilter == null || it.state == stateFilter) }
-        .sortedWith(compareByDescending<Connection> { it.flagged && it.endedAt == null }.thenByDescending { it.lastSeen })
+    val shown = remember(conns, filter, stateFilter) {
+        conns.filter { matches(it, filter) && (stateFilter == null || it.state == stateFilter) }
+            .sortedWith(compareByDescending<Connection> { it.flagged && it.endedAt == null }.thenByDescending { it.lastSeen })
+    }
     val sel = conns.firstOrNull { it.id == selected }
 
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
@@ -134,6 +138,19 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text(if (bridgeOn) "[bridge:ON]" else "[bridge:off]", color = if (bridgeOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
                 TextButton(
+                    onClick = {
+                        val t = AppGraph.cli.token()
+                        clip.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText("secmon token", t))
+                        output = "Token copied. In Termux: echo (paste) > ~/.secmon_token"
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[copy token]", color = Mx.Phosphor, fontSize = 12.sp) }
+                TextButton(
+                    onClick = { adbOpen = !adbOpen },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[adb]", color = if (adbOpen) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
+                TextButton(
                     onClick = { AppGraph.audit(); output = "Audit started. New findings will appear in the list." },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text("[audit]", color = Mx.Dim, fontSize = 12.sp) }
@@ -164,7 +181,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     )
                     Text(
                         "ip ${netSnap.ip}  gw ${netSnap.gateway}  dns ${netSnap.dns.joinToString()}",
-                        fontSize = 10.sp, color = Mx.Dim
+                        fontSize = 11.sp, color = Mx.Dim
                     )
                     netConn?.let { nc ->
                         TextButton(
@@ -185,21 +202,21 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     val on = stateFilter == st
                     Column(
                         Modifier.weight(1f)
-                            .clickable { stateFilter = if (on) null else st }
+                            .heightIn(min = 48.dp).clickable { stateFilter = if (on) null else st }
                             .background(if (on) st.color().copy(alpha = 0.25f) else Mx.Panel.copy(alpha = 0.9f))
                             .border(1.dp, st.color())
                             .padding(8.dp)
                     ) {
-                        Text(if (on) "${st.label()} ✓" else st.label(), fontSize = 10.sp, color = st.color())
+                        Text(if (on) "${st.label()} ✓" else st.label(), fontSize = 11.sp, color = st.color())
                         Text("${conns.count { it.state == st }}", style = MaterialTheme.typography.titleLarge, color = st.color())
                     }
                 }
             }
 
-            Row {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
                 FILTERS.forEach { f ->
-                    TextButton(onClick = { filter = f }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text(f, color = if (filter == f) Mx.Phosphor else Mx.Dim, fontSize = 11.sp)
+                    TextButton(onClick = { filter = f }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(f, color = if (filter == f) Mx.Phosphor else Mx.Dim, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -208,6 +225,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                 items(shown, key = { it.id }) { ConnRow(it) { selected = it.id } }
             }
 
+            if (adbOpen) AdbPanel(onClose = { adbOpen = false })
             if (output.isNotEmpty()) {
                 Text(
                     output,
@@ -299,7 +317,7 @@ fun ConnRow(c: Connection, onOpen: () -> Unit) {
             Box(Modifier.padding(top = 4.dp).size(10.dp).clip(CircleShape).background(c.state.color()))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(c.typeLabel(), fontSize = 9.sp, color = Mx.Dim)
+                Text(c.typeLabel(), fontSize = 11.sp, color = Mx.Dim)
                 Text(c.peer, fontSize = 14.sp, color = Mx.Phosphor)
                 c.signalLine()?.let { Text(it, fontSize = 11.sp, color = Mx.Dim) }
                 Text("[${c.state.label()}] id ${c.id}", fontSize = 11.sp, color = c.state.color())

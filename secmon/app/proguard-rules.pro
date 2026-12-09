@@ -1,3 +1,0 @@
--keep class com.example.secmon.cli.** { *; }
--keep class com.example.secmon.net.SnifferVpnService { *; }
--dontwarn **

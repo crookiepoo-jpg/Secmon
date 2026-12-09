@@ -31,6 +31,20 @@ object LocationTracker {
     }
     private var mgr: LocationManager? = null
 
+    @Volatile private var fastMode = false
+    private val holders = HashSet<String>()
+
+    /** 1 Hz GPS only while something needs it (scan on, map open); otherwise 8 s / 5 m to save battery. */
+    fun hold(ctx: Context, key: String, on: Boolean) {
+        val fast = synchronized(holders) {
+            if (on) holders.add(key) else holders.remove(key)
+            holders.isNotEmpty()
+        }
+        if (fast == fastMode) return
+        fastMode = fast
+        if (started) restart(ctx)
+    }
+
     fun restart(ctx: Context) {
         runCatching { mgr?.removeUpdates(listener) }
         started = false
@@ -50,6 +64,7 @@ object LocationTracker {
     }
 
     private fun accept(l: Location) {
+        com.example.secmon.core.PerfAudit.count("gps.fixes")
         val old = _fix.value
         val now = System.currentTimeMillis()
         val prov = l.provider ?: ""
@@ -75,7 +90,7 @@ object LocationTracker {
         DebugLog.d("gps", "listening for location")
         for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             runCatching {
-                if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, 1000L, 0f, listener, Looper.getMainLooper())
+                if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, if (fastMode) 1000L else 8000L, if (fastMode) 0f else 5f, listener, Looper.getMainLooper())
             }
             runCatching { lm.getLastKnownLocation(p)?.let { if (_fix.value == null) accept(it) } }
         }

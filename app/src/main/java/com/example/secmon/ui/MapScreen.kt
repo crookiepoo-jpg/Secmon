@@ -21,6 +21,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -86,7 +91,7 @@ private val C_PARK = Color(0xFF22C55E)
 
 private val radiusOptions = listOf(30 to "100ft", 100 to "1", 200 to "2", 300 to "3", 400 to "4", 500 to "5", 600 to "6")
 
-private class Pick(val title: String, val color: Color, val lines: List<String>)
+private class Pick(val title: String, val color: Color, val lines: List<String>, val id: String? = null)
 private class Hit(val at: Offset, val obj: Any)
 
 private class MapLayers(
@@ -146,6 +151,65 @@ private fun kindName(k: String) = when (k) {
     "WIFI" -> "Wi-Fi access point"
     "BLE" -> "Bluetooth LE device"
     else -> "Cell tower"
+}
+
+private class SrcRow(val kind: String, val id: String, val label: String, val rssi: Int, val t: Long, val est: Sightings.Est?)
+
+private fun rangeM(kind: String, rssi: Int): Double {
+    val p0 = if (kind == "BLE") -59.0 else -40.0
+    return Math.pow(10.0, (p0 - rssi) / 25.0).coerceIn(1.0, 150.0)
+}
+
+private fun buildRows(live: List<Sightings.Live>, ests: List<Sightings.Est>, layers: Set<String>): List<SrcRow> {
+    val lm = live.associateBy { it.kind + "|" + it.id }
+    val em = ests.associateBy { it.kind + "|" + it.id }
+    val now = System.currentTimeMillis()
+    val rows = (lm.keys + em.keys).mapNotNull { k ->
+        val l = lm[k]
+        val e = em[k]
+        val kind = l?.kind ?: e?.kind ?: return@mapNotNull null
+        if (kind !in layers) return@mapNotNull null
+        SrcRow(kind, l?.id ?: e!!.id, l?.label ?: e!!.label, l?.rssi ?: e!!.lastRssi, l?.t ?: e!!.last, e)
+    }
+    return rows.sortedWith(compareByDescending<SrcRow> { now - it.t < 120_000L }.thenByDescending { it.rssi }).take(80)
+}
+
+@Composable
+private fun SourceList(rows: List<SrcRow>, fx: LocationTracker.Fix?, onPick: (SrcRow) -> Unit, onExport: () -> Unit, onClose: () -> Unit) {
+    val now = System.currentTimeMillis()
+    Column(Modifier.heightIn(max = 280.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("> SOURCES ${rows.size}", color = Mx.Phosphor, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+            TextButton(onClick = onExport, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[geojson]", color = Mx.Phosphor, fontSize = 12.sp) }
+            TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[x]", color = Mx.Dim, fontSize = 12.sp) }
+        }
+        if (rows.isEmpty()) Text("Nothing heard yet. Turn [scan] on from the home screen.", color = Mx.Dim, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
+        androidx.compose.foundation.lazy.LazyColumn {
+            items(rows.size) { i ->
+                val r = rows[i]
+                val e = r.est
+                val where = when {
+                    r.kind == "CELL" -> "cell"
+                    e != null && e.located && fx != null ->
+                        "${Geo.dist(fx.lat, fx.lon, e.lat, e.lon).roundToInt()} m ${Geo.dir(fx.lat, fx.lon, e.lat, e.lon)}"
+                    else -> "~${rangeM(r.kind, r.rssi).roundToInt()} m, direction unknown"
+                }
+                val s = (now - r.t) / 1000
+                val ago = if (s < 60) "${s}s" else "${s / 60}m"
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPick(r) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(if (e?.flag == true) C_CAM else kindColor(r.kind)))
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(r.label.ifEmpty { r.id }, color = Mx.Phosphor, fontSize = 12.sp, maxLines = 1)
+                        Text("${r.rssi} dBm  |  $where  |  $ago ago", color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun strength(rssi: Int) = ((rssi + 95) / 60f).coerceIn(0f, 1f)
@@ -222,7 +286,7 @@ private fun Chip(text: String, color: Color, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.clip(shape).background(if (on) color.copy(alpha = 0.2f) else Color.Transparent)
             .border(1.dp, if (on) color else Mx.Line, shape).clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(if (on) color else Mx.Dim.copy(alpha = 0.5f)))
@@ -258,7 +322,7 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
             lines.add("public map context:")
             PlaceContext.lines(md, o.lat, o.lon, if (o.kind == "WIFI" && o.label != "<hidden>") o.label else null).forEach { lines.add("  $it") }
         }
-        return Pick(o.label.ifEmpty { o.id }, if (o.flag) C_CAM else kindColor(o.kind), lines)
+        return Pick(o.label.ifEmpty { o.id }, if (o.flag) C_CAM else kindColor(o.kind), lines, o.kind + "|" + o.id)
     }
     val f = o as OsmFetcher.Feature
     lines.add("${f.kind.lowercase()}: ${f.sub}")
@@ -290,6 +354,10 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var layers by remember { mutableStateOf(setOf("WIFI", "BLE", "CELL", "CAM", "BLD", "ROAD", "HEAT", "POI")) }
     var sel by remember { mutableStateOf<Pick?>(null) }
     var note by remember { mutableStateOf("") }
+    var listOn by remember { mutableStateOf(false) }
+    var layersOn by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf<List<Sightings.Live>>(emptyList()) }
+    val lastPpm = remember { FloatArray(1) { 1f } }
 
     val hits = remember { ArrayList<Hit>() }
     val fixState = androidx.compose.runtime.rememberUpdatedState(fix)
@@ -327,6 +395,13 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var ests by remember { mutableStateOf<List<Sightings.Est>>(emptyList()) }
     LaunchedEffect(ver) { ests = withContext(Dispatchers.Default) { Sightings.estimates() } }
     var dots by remember { mutableStateOf(true) }
+    LaunchedEffect(listOn) {
+        while (listOn) { live = Sightings.live(); delay(2000) }
+    }
+    val shownEsts = remember(ests, layers) {
+        ests.filter { (it.kind == "WIFI" && "WIFI" in layers) || (it.kind == "BLE" && "BLE" in layers) || (it.kind == "CELL" && "CELL" in layers) }
+    }
+    val heatBy = remember(shownEsts) { shownEsts.filter { it.located }.groupBy { it.kind } }
     val approvedIds = remember(conns) {
         conns.filter { it.approved }.flatMap { listOfNotNull(it.details["bssid"], it.details["address"]) }.toSet()
     }
@@ -334,17 +409,49 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     val nBle = ests.count { it.kind == "BLE" }
     val nCell = ests.count { it.kind == "CELL" }
 
-    val inf = rememberInfiniteTransition(label = "pulse")
-    val pulse by inf.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart), label = "p"
-    )
+    // Only animate while a flagged source is on the map; otherwise the canvas stays still (saves battery).
+    val animate = ests.any { it.flag }
+    val pulse = if (animate) {
+        val inf = rememberInfiniteTransition(label = "pulse")
+        val p by inf.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart), label = "p"
+        )
+        p
+    } else 0f
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        LocationTracker.hold(ctx.applicationContext, "map", true)
+        onDispose { LocationTracker.hold(ctx.applicationContext, "map", false) }
+    }
 
     fun toggle(k: String) { layers = if (k in layers) layers - k else layers + k }
+
+    fun pickRow(r: SrcRow) {
+        val e = r.est
+        if (e != null) {
+            sel = pickFor(e, fix, conns, data)
+            val fx = fix
+            if (e.located && fx != null) {
+                val base = lastPpm[0] / zoom
+                val nz = max(zoom, 2f)
+                val dx = (e.lon - fx.lon) * 111320.0 * cos(Math.toRadians(fx.lat))
+                val dy = (e.lat - fx.lat) * 110540.0
+                zoom = nz
+                pan = Offset((-dx * base * nz).toFloat(), (dy * base * nz).toFloat())
+            }
+        } else {
+            sel = Pick(r.label.ifEmpty { r.id }, kindColor(r.kind), listOf(
+                kindName(r.kind), "id: ${r.id}", "signal: ${r.rssi} dBm",
+                "not placed: GPS was too weak or you have not moved. Distance is only about ${rangeM(r.kind, r.rssi).roundToInt()} m, direction unknown."
+            ))
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
         Canvas(
             Modifier.fillMaxSize()
+                .semantics { contentDescription = "Signal map. $nWifi Wi-Fi, $nBle Bluetooth LE and $nCell cell sources nearby. Pinch to zoom, drag to pan." }
                 .pointerInput(Unit) {
                     detectTransformGestures { centroid, panChange, zoomChange, _ ->
                         val nz = (zoom * zoomChange).coerceIn(0.5f, 10f)
@@ -380,6 +487,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             val step = if (radiusM < 100) 10f else 100f
             val freeH = (h - topPx - botPx).coerceAtLeast(120f)
             val ppm = (minOf(w, freeH) / 2f * 0.94f) / rM * zoom
+            lastPpm[0] = ppm
             val cx = w / 2f + pan.x
             val cy = topPx + freeH / 2f + pan.y
             val you = Offset(cx, cy)
@@ -438,23 +546,19 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 if (rr > 40f) txt(textPaint, if (step < 100f) "${((b * step * 3.28f) / 5f).roundToInt() * 5} ft" else "$b blk", cx + 4f, cy - rr - 4f, Mx.Dim.copy(alpha = 0.8f).toArgb(), 10f)
             }
 
-            // signal heat: one soft blob per placed source, sized to its uncertainty, scaled so crowds don't saturate
+            // signal heat: soft layered discs per placed source (cheap to draw), scaled so crowds don't saturate
             if ("HEAT" in layers) {
-                for (kind in listOf("WIFI", "BLE", "CELL")) {
-                    if (kind !in layers) continue
-                    val list = ests.filter { it.kind == kind && it.located }
-                    if (list.isEmpty()) continue
+                for ((kind, list) in heatBy) {
                     val norm = 1f / kotlin.math.sqrt(max(1f, list.size / 3f))
                     val col = kindColor(kind)
                     for (e in list) {
                         val p = Offset(px(e.lon), py(e.lat))
                         if (!vis(p)) continue
-                        val r = max(e.spreadM.toFloat() * ppm, 10f)
+                        val r = e.spreadM.toFloat().times(ppm).coerceIn(10f, 90.dp.toPx())
                         val a = (0.06f + 0.18f * strength(e.best)) * norm
-                        drawCircle(
-                            brush = Brush.radialGradient(listOf(col.copy(alpha = a), Color.Transparent), p, r),
-                            radius = r, center = p, blendMode = BlendMode.Plus
-                        )
+                        drawCircle(col.copy(alpha = a * 0.5f), r, p, blendMode = BlendMode.Plus)
+                        drawCircle(col.copy(alpha = a * 0.6f), r * 0.6f, p, blendMode = BlendMode.Plus)
+                        drawCircle(col.copy(alpha = a * 0.8f), r * 0.3f, p, blendMode = BlendMode.Plus)
                     }
                 }
             }
@@ -473,21 +577,19 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 if (isCam || isTower || zoom >= 2f) {
                     val t = f.name.ifEmpty { f.sub }
                     if (t.isNotEmpty() && (isCam || isTower || zoom >= 2.5f)) {
-                        txt(textPaint, t.take(18), p.x + r + 4f, p.y + 4f, col.copy(alpha = 0.9f).toArgb(), 9f)
+                        txt(textPaint, t.take(18), p.x + r + 4f, p.y + 4f, col.copy(alpha = 0.9f).toArgb(), 10f)
                     }
                 }
                 if (isCam || isTower || "POI" in layers) hits.add(Hit(p, f))
             }
 
             // heard signals
-            for (e in ests) {
-                val on = (e.kind == "WIFI" && "WIFI" in layers) || (e.kind == "BLE" && "BLE" in layers) || (e.kind == "CELL" && "CELL" in layers)
-                if (!on) continue
+            for (e in shownEsts) {
                 val col = kindColor(e.kind)
                 if (!e.located) {
                     // not enough readings to place it: a faint ring around you showing distance only
                     if (System.currentTimeMillis() - e.last > 90_000) continue
-                    drawCircle(col.copy(alpha = 0.12f), e.spreadM.toFloat() * ppm, you, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                    drawCircle(col.copy(alpha = 0.3f), e.spreadM.toFloat() * ppm, you, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
                     continue
                 }
                 val p = Offset(px(e.lon), py(e.lat))
@@ -512,7 +614,8 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 } else {
                     marker(e.kind, p, r, col, ring)
                 }
-                if (zoom >= 1.6f) txt(textPaint, "${if (e.kind == "WIFI") "Wi-Fi" else if (e.kind == "BLE") "BLE" else "Cell"} ${e.label.take(12)} +/-${e.spreadM.roundToInt()}m", p.x + r * 1.6f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 9f)
+                if (zoom >= 1.6f) txt(textPaint, "${if (e.kind == "WIFI") "Wi-Fi" else if (e.kind == "BLE") "BLE" else "Cell"} ${e.label.take(12)} +/-${e.spreadM.roundToInt()}m", p.x + r * 1.6f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 10f)
+                if (sel?.id == e.kind + "|" + e.id) drawCircle(Color.White, 14.dp.toPx(), p, style = Stroke(width = 2.dp.toPx()))
                 hits.add(Hit(p, e))
             }
 
@@ -545,21 +648,23 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("< back", color = Mx.Dim, fontSize = 12.sp)
+                            Text("<", color = Mx.Dim, fontSize = 12.sp)
                         }
-                        Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
                         TextButton(onClick = { legendOn = !legendOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[key]", color = Mx.Dim, fontSize = 12.sp)
                         }
                         TextButton(onClick = {
                             forceNext = true; attempts = 0; reload++; com.example.secmon.AppGraph.refreshAll(); note = "Refreshing all layers..."
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text(if (loading) "[...]" else "[refresh]", color = Mx.Phosphor, fontSize = 12.sp)
+                            Text(if (loading) "[...]" else "[sync]", color = Mx.Phosphor, fontSize = 12.sp)
                         }
-                        TextButton(
-                            onClick = { thread { note = Sightings.exportGeoJson(ctx, Sightings.estimates()) } },
-                            contentPadding = PaddingValues(horizontal = 6.dp)
-                        ) { Text("[geojson]", color = Mx.Phosphor, fontSize = 12.sp) }
+                        TextButton(onClick = { listOn = !listOn; if (listOn) live = Sightings.live() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("[list ${shownEsts.size}]", color = if (listOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { layersOn = !layersOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("[layers]", color = if (layersOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp)
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -574,10 +679,14 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         }
                         Spacer(Modifier.width(8.dp))
                         Text("blocks", color = Mx.Dim, fontSize = 11.sp)
+                        if (zoom != 1f || pan != Offset.Zero) {
+                            Spacer(Modifier.width(8.dp))
+                            Chip("Center", Mx.Amber, true) { pan = Offset.Zero; zoom = 1f; sel = null }
+                        }
                     }
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (layersOn) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("Wi-Fi $nWifi", C_WIFI, "WIFI" in layers) { toggle("WIFI") }
                 Chip("BLE $nBle", C_BLE, "BLE" in layers) { toggle("BLE") }
                 Chip("Cell $nCell", C_CELL, "CELL" in layers) { toggle("CELL") }
@@ -592,7 +701,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
 
         // bottom panel
         Column(
-            Modifier.align(Alignment.BottomCenter).onSizeChanged { if (sel == null) botPx = it.height.toFloat() }
+            Modifier.align(Alignment.BottomCenter).onSizeChanged { if (sel == null && !listOn) botPx = it.height.toFloat() }
                 .fillMaxWidth().navigationBarsPadding().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -604,8 +713,17 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         LegendRow(C_CELL, "Cell signal or tower")
                         LegendRow(C_CAM, "Camera (OpenStreetMap), or a red pulse = flagged")
                         LegendRow(Blue, "Blue ring = approved by you")
-                        Text("Faint circle = estimated error. Dot fades as the error grows. Positions of signals are estimates from where you heard them.", color = Mx.Dim, fontSize = 10.sp)
+                        Text("Faint circle = estimated error. Dot fades as the error grows. Positions of signals are estimates from where you heard them.", color = Mx.Dim, fontSize = 11.sp)
                     }
+                }
+            }
+            if (listOn) {
+                Glass(Modifier.fillMaxWidth()) {
+                    SourceList(
+                        rows = buildRows(live, ests, layers), fx = fix, onPick = { pickRow(it) },
+                        onExport = { thread { note = Sightings.exportGeoJson(ctx, Sightings.estimates()) } },
+                        onClose = { listOn = false }
+                    )
                 }
             }
             sel?.let { p ->
@@ -619,7 +737,9 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                                 Text("[x]", color = Mx.Dim, fontSize = 12.sp)
                             }
                         }
-                        for (l in p.lines) Text(l, color = if (l.startsWith("!")) Mx.Amber else Mx.Dim, fontSize = 11.sp)
+                        Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
+                            for (l in p.lines) Text(l, color = if (l.startsWith("!")) Mx.Amber else Mx.Dim, fontSize = 11.sp)
+                        }
                     }
                 }
             }
@@ -627,12 +747,18 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 val src = data?.source ?: "no map yet"
                 val gps = fix?.let { "GPS +/- ${it.acc.roundToInt()} m" } ?: "waiting for location"
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text("$gps  |  map: $src  |  ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} roads", color = Mx.Dim, fontSize = 10.sp)
-                    err?.let { Text("map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 10.sp) }
-                    if (ests.any { !it.located && it.kind == "WIFI" }) {
-                        Text("Walk slowly: Android allows about 4 Wi-Fi scans per 2 min. A source shows as a faint ring until heard from 3 spots 10 m apart.", color = Mx.Dim, fontSize = 9.sp)
+                    Text("$gps | $src | ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} rd", color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
+                    fix?.let {
+                        if (it.acc > 25f) Text("GPS +/- ${it.acc.roundToInt()} m is too weak to place sources (needs 25 m or better). Move near a window or outside. Sources still show in [list].", color = Mx.Amber, fontSize = 11.sp)
                     }
-                    if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 10.sp)
+                    if (data != null && (ld?.nBld ?: 0) == 0) {
+                        Text("No buildings in the map data. Tap [sync] to download again.", color = Mx.Dim, fontSize = 11.sp)
+                    }
+                    err?.let { Text("map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 11.sp) }
+                    if (ests.any { !it.located && it.kind == "WIFI" }) {
+                        Text("Unplaced sources: walk 10 m+ around them. See [list].", color = Mx.Dim, fontSize = 11.sp)
+                    }
+                    if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 11.sp)
                 }
             }
         }
