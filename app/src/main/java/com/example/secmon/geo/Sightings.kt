@@ -196,6 +196,11 @@ object Sightings {
                 }
                 rx += 1.0
             }
+            // A strong signal means the source is close to where it was heard: keep the fit within reach of that spot
+            val reach0 = 10.0.pow((p0 - best) / (10 * n))
+            val lim = max(10.0, 4.0 * reach0).coerceAtMost(60.0)
+            val d0 = hypot(bx, by)
+            if (d0 > lim) { bx *= lim / d0; by *= lim / d0 }
             ex = bx; ey = by; method = "fit"
             err = (3.0 + sqrt(bc) * 1.8 + 60.0 / (1.0 + ext / 5.0)).coerceIn(4.0, 80.0)
         } else if (!located) {

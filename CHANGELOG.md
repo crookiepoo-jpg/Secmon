@@ -1,5 +1,8 @@
 # SecMon changelog
 
+## 0.26
+- Sources heard strongly are kept close to where they were heard (fixes a strong network drifting across the street).
+
 ## 0.25
 - Map underlays: Satellite (Esri), USGS imagery, Dark streets (CARTO) with no key; Google hybrid/roads with your own Map Tiles API key.
   Layers > Base chip cycles them. `sec map base <id>`, `sec map key paste`.
