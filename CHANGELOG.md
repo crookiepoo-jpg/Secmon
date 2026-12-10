@@ -1,5 +1,9 @@
 # SecMon changelog
 
+## 0.25
+- Map underlays: Satellite (Esri), USGS imagery, Dark streets (CARTO) with no key; Google hybrid/roads with your own Map Tiles API key.
+  Layers > Base chip cycles them. `sec map base <id>`, `sec map key paste`.
+
 ## 0.24
 - Packaging fix: zip now unpacks straight into the project (0.19 to 0.23 were nested in a secmon/ folder).
 

@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.secmon.AppGraph
@@ -72,11 +74,14 @@ import com.example.secmon.geo.LocationTracker
 import com.example.secmon.geo.OsmFetcher
 import com.example.secmon.geo.PlaceContext
 import com.example.secmon.geo.Sightings
+import com.example.secmon.geo.TileLayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -263,6 +268,38 @@ private fun DrawScope.marker(kind: String, c: Offset, r: Float, col: Color, ring
     if (ring != null) drawCircle(ring, r * 2.3f, c, style = Stroke(width = 1.5.dp.toPx()))
 }
 
+/** Draws photo or street tiles under everything else, aligned to the same metre grid as the signal layers. */
+private fun DrawScope.drawTiles(p: TileLayer.Provider, fx: LocationTracker.Fix, cx: Float, cy: Float, ppm: Float, w: Float, h: Float, mLonF: Double) {
+    val cosLat = cos(Math.toRadians(fx.lat))
+    fun lonAt(x: Float) = fx.lon + ((x - cx) / ppm) / mLonF
+    fun latAt(y: Float) = fx.lat + ((cy - y) / ppm) / 110540.0
+    var z = ceil(ln(156543.03392 * cosLat * ppm) / ln(2.0)).toInt().coerceIn(3, p.maxZoom)
+    var x0 = 0; var x1 = 0; var y0 = 0; var y1 = 0
+    while (true) {
+        val n = (1 shl z) - 1
+        x0 = Math.floor(TileLayer.tileX(lonAt(0f), z)).toInt().coerceIn(0, n)
+        x1 = Math.floor(TileLayer.tileX(lonAt(w), z)).toInt().coerceIn(0, n)
+        y0 = Math.floor(TileLayer.tileY(latAt(0f), z)).toInt().coerceIn(0, n)
+        y1 = Math.floor(TileLayer.tileY(latAt(h), z)).toInt().coerceIn(0, n)
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 80 || z <= 3) break
+        z--
+    }
+    for (ty in y0..y1) for (tx in x0..x1) {
+        val bmp = TileLayer.get(p, z, tx, ty) ?: continue
+        val left = cx + ((TileLayer.lonOf(tx.toDouble(), z) - fx.lon) * mLonF * ppm).toFloat()
+        val right = cx + ((TileLayer.lonOf(tx + 1.0, z) - fx.lon) * mLonF * ppm).toFloat()
+        val top = cy - ((TileLayer.latOf(ty.toDouble(), z) - fx.lat) * 110540.0 * ppm).toFloat()
+        val bottom = cy - ((TileLayer.latOf(ty + 1.0, z) - fx.lat) * 110540.0 * ppm).toFloat()
+        drawImage(
+            bmp,
+            srcOffset = IntOffset.Zero, srcSize = IntSize(bmp.width, bmp.height),
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize((right - left).roundToInt() + 1, (bottom - top).roundToInt() + 1)
+        )
+    }
+    if (p.dim > 0f) drawRect(Color.Black.copy(alpha = p.dim), Offset.Zero, Size(w, h))
+}
+
 @Composable
 private fun Glass(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
@@ -358,6 +395,8 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var layersOn by remember { mutableStateOf(false) }
     var live by remember { mutableStateOf<List<Sightings.Live>>(emptyList()) }
     val lastPpm = remember { FloatArray(1) { 1f } }
+    val baseMap by TileLayer.base.collectAsState()
+    val tileVer by TileLayer.version.collectAsState()
 
     val hits = remember { ArrayList<Hit>() }
     val fixState = androidx.compose.runtime.rememberUpdatedState(fix)
@@ -495,6 +534,12 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             fun px(lon: Double) = cx + ((lon - fx.lon) * mLonF * ppm).toFloat()
             fun py(lat: Double) = cy - ((lat - fx.lat) * 110540.0 * ppm).toFloat()
             fun vis(o: Offset) = o.x > -40f && o.x < w + 40f && o.y > -40f && o.y < h + 40f
+
+            // photo or street tiles underneath everything
+            if (tileVer >= 0 && baseMap.id != "none") {
+                drawTiles(baseMap, fx, cx, cy, ppm, w, h, mLonF)
+                txt(textPaint, baseMap.attr, 12.dp.toPx(), topPx + freeH - 6.dp.toPx(), Color.White.copy(alpha = 0.85f).toArgb(), 9f)
+            }
 
             // block grid
             for (k in -20..20) {
@@ -687,6 +732,11 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 }
             }
             if (layersOn) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("Base: ${baseMap.label}", Mx.Phosphor, baseMap.id != "none") {
+                    val opts = TileLayer.available()
+                    val i = opts.indexOfFirst { it.id == baseMap.id }
+                    TileLayer.setBase(opts[(i + 1) % opts.size].id)
+                }
                 Chip("Wi-Fi $nWifi", C_WIFI, "WIFI" in layers) { toggle("WIFI") }
                 Chip("BLE $nBle", C_BLE, "BLE" in layers) { toggle("BLE") }
                 Chip("Cell $nCell", C_CELL, "CELL" in layers) { toggle("CELL") }
