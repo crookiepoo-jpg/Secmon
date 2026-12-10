@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -69,19 +68,19 @@ fun AdbPanel(onClose: () -> Unit) {
             color = if (conn != null) Mx.Phosphor else Mx.Amber, fontSize = 12.sp
         )
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = {
+            TextButton(help = "adb.devsettings", onClick = {
                 runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }, contentPadding = btn) { Text("[open dev settings]", color = Mx.Phosphor, fontSize = 12.sp) }
-            TextButton(onClick = { pair?.let { copy("adb pair", "adb pair ${it.host}:${it.port}") } ?: run { note = "No pairing dialog found yet." } },
+            TextButton(help = "adb.pair", onClick = { pair?.let { copy("adb pair", "adb pair ${it.host}:${it.port}") } ?: run { note = "No pairing dialog found yet." } },
                 contentPadding = btn) { Text("[copy pair cmd]", color = Mx.Phosphor, fontSize = 12.sp) }
-            TextButton(onClick = { conn?.let { copy("adb connect", "adb connect ${it.host}:${it.port}") } ?: run { note = "Wireless debugging not found." } },
+            TextButton(help = "adb.connect", onClick = { conn?.let { copy("adb connect", "adb connect ${it.host}:${it.port}") } ?: run { note = "Wireless debugging not found." } },
                 contentPadding = btn) { Text("[copy connect cmd]", color = Mx.Phosphor, fontSize = 12.sp) }
-            TextButton(onClick = { copy("hookup", "bash ~/secmon/scripts/adbhook.sh") }, contentPadding = btn) {
+            TextButton(help = "adb.script", onClick = { copy("hookup", "bash ~/secmon/scripts/adbhook.sh") }, contentPadding = btn) {
                 Text("[copy script cmd]", color = Mx.Phosphor, fontSize = 12.sp)
             }
         }
         if (pending.isNotEmpty()) {
-            TextButton(onClick = {
+            TextButton(help = "adb.approve", onClick = {
                 pending.forEach { AppGraph.sessions.approve(it.id) }
                 note = "Approved ${pending.size} ADB item(s)."
             }, contentPadding = btn) { Text("[approve ADB (${pending.size})]", color = Mx.Phosphor, fontSize = 13.sp) }
@@ -89,6 +88,6 @@ fun AdbPanel(onClose: () -> Unit) {
             Text("No unapproved ADB items.", color = Mx.Dim, fontSize = 11.sp)
         }
         if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
-        TextButton(onClick = onClose, contentPadding = btn) { Text("[close]", color = Mx.Dim, fontSize = 12.sp) }
+        TextButton(help = "close", onClick = onClose, contentPadding = btn) { Text("[close]", color = Mx.Dim, fontSize = 12.sp) }
     }
 }

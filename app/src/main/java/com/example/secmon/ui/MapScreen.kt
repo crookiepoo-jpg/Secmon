@@ -35,7 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -185,8 +184,8 @@ private fun SourceList(rows: List<SrcRow>, fx: LocationTracker.Fix?, onPick: (Sr
     Column(Modifier.heightIn(max = 280.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("> SOURCES ${rows.size}", color = Mx.Phosphor, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
-            TextButton(onClick = onExport, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[geojson]", color = Mx.Phosphor, fontSize = 12.sp) }
-            TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[x]", color = Mx.Dim, fontSize = 12.sp) }
+            TextButton(help = "map.geojson", onClick = onExport, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[geojson]", color = Mx.Phosphor, fontSize = 12.sp) }
+            TextButton(help = "close", onClick = onClose, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[x]", color = Mx.Dim, fontSize = 12.sp) }
         }
         if (rows.isEmpty()) Text("Nothing heard yet. Turn [scan] on from the home screen.", color = Mx.Dim, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
         androidx.compose.foundation.lazy.LazyColumn {
@@ -202,7 +201,7 @@ private fun SourceList(rows: List<SrcRow>, fx: LocationTracker.Fix?, onPick: (Sr
                 val s = (now - r.t) / 1000
                 val ago = if (s < 60) "${s}s" else "${s / 60}m"
                 Row(
-                    Modifier.fillMaxWidth().clickable { onPick(r) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().helpClick("map.sourcerow") { onPick(r) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(if (e?.flag == true) C_CAM else kindColor(r.kind)))
@@ -322,7 +321,7 @@ private fun Chip(text: String, color: Color, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     Row(
         Modifier.clip(shape).background(if (on) color.copy(alpha = 0.2f) else Color.Transparent)
-            .border(1.dp, if (on) color else Mx.Line, shape).clickable { onClick() }
+            .border(1.dp, if (on) color else Mx.Line, shape).helpClick(com.example.secmon.core.Help.keyFor(text)) { onClick() }
             .heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -692,22 +691,22 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             Glass(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(help = "back", onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("<", color = Mx.Dim, fontSize = 12.sp)
                         }
                         Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { legendOn = !legendOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(help = "map.key", onClick = { legendOn = !legendOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[key]", color = Mx.Dim, fontSize = 12.sp)
                         }
-                        TextButton(onClick = {
+                        TextButton(help = "map.sync", onClick = {
                             forceNext = true; attempts = 0; reload++; com.example.secmon.AppGraph.refreshAll(); note = "Refreshing all layers..."
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text(if (loading) "[...]" else "[sync]", color = Mx.Phosphor, fontSize = 12.sp)
                         }
-                        TextButton(onClick = { listOn = !listOn; if (listOn) live = Sightings.live() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(help = "map.list", onClick = { listOn = !listOn; if (listOn) live = Sightings.live() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[list ${shownEsts.size}]", color = if (listOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp)
                         }
-                        TextButton(onClick = { layersOn = !layersOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(help = "map.layers", onClick = { layersOn = !layersOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[layers]", color = if (layersOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp)
                         }
                     }
@@ -783,7 +782,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(p.color))
                             Spacer(Modifier.width(8.dp))
                             Text(p.title, color = p.color, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { sel = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            TextButton(help = "close", onClick = { sel = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                                 Text("[x]", color = Mx.Dim, fontSize = 12.sp)
                             }
                         }
@@ -818,7 +817,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Waiting for your location", color = Mx.Phosphor, fontSize = 14.sp)
                     Text("Turn on location and allow it for SecMon.", color = Mx.Dim, fontSize = 11.sp)
-                    TextButton(onClick = { onRequestPermissions(); LocationTracker.start(ctx) }) {
+                    TextButton(help = "map.allow", onClick = { onRequestPermissions(); LocationTracker.start(ctx) }) {
                         Text("[allow location]", color = Mx.Phosphor, fontSize = 13.sp)
                     }
                 }

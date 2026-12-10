@@ -44,7 +44,7 @@ class MapKeyCmd(private val ctx: Context) : Command {
     }
 }
 
-/** `sec map base <off|esri|usgs|carto|gsat|groad>` picks the map underlay. */
+/** `sec map base <off|esri|usgs|edark|estreet|gsat|groad>` picks the map underlay. */
 class MapBaseCmd : Command {
     override val name = "map base"
     override val tier = Tier.NORMAL
@@ -52,5 +52,38 @@ class MapBaseCmd : Command {
         val id = a.positional.firstOrNull() ?: return CommandResult(com.example.secmon.geo.TileLayer.status())
         com.example.secmon.geo.TileLayer.setBase(if (id == "off") "none" else id)
         return CommandResult(com.example.secmon.geo.TileLayer.status())
+    }
+}
+
+/** `sec lan scan` scans the Wi-Fi network (15 to 30 s). */
+class LanScanCmd(private val ctx: Context, private val sessions: com.example.secmon.core.SessionManager) : Command {
+    override val name = "lan scan"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val r = com.example.secmon.detect.LanScanner.scan(ctx, sessions)
+        return CommandResult(com.example.secmon.detect.LanScanner.render(r))
+    }
+}
+
+/** `sec lan list` shows the last scan without scanning again. */
+class LanListCmd : Command {
+    override val name = "lan list"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val s = com.example.secmon.detect.LanScanner
+        return CommandResult(if (s.last.isEmpty()) "No scan yet. Run: lan scan" else s.render(s.last))
+    }
+}
+
+/** `sec help` lists topics; `sec help <id>` explains one, including its command-line version. */
+class HelpCmd : Command {
+    override val name = "help"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val id = a.positional.firstOrNull() ?: return CommandResult(com.example.secmon.core.Help.index())
+        val t = com.example.secmon.core.Help.topic(id)
+            ?: com.example.secmon.core.Help.topics.firstOrNull { it.title.contains(id, true) || it.id.contains(id, true) }
+            ?: return CommandResult("No topic '$id'. Run: help")
+        return CommandResult(com.example.secmon.core.Help.render(t))
     }
 }

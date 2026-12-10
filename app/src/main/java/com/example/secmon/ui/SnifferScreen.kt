@@ -115,14 +115,14 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Mx.Bg).statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            TextButton(help = "back", onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Text("< back", color = Mx.Dim, fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { if (running) onStop() else onStart() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+            TextButton(help = "sniff.toggle", onClick = { if (running) onStop() else onStart() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text(if (running) "[■ stop]" else "[● start]", color = if (running) Red else Mx.Phosphor, fontSize = 13.sp)
             }
-            TextButton(
+            TextButton(help = "sniff.pcap", 
                 onClick = {
                     scope.launch {
                         status = withContext(Dispatchers.IO) { PcapWriter.save(ctx, PacketStore.snapshot()) }
@@ -130,7 +130,7 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
                 },
                 contentPadding = PaddingValues(horizontal = 6.dp)
             ) { Text("[pcap]", color = Mx.Phosphor, fontSize = 13.sp) }
-            TextButton(onClick = { PacketStore.clear() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+            TextButton(help = "sniff.clear", onClick = { PacketStore.clear() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text("[clear]", color = Mx.Dim, fontSize = 13.sp)
             }
         }
@@ -140,7 +140,7 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
             fontSize = 11.sp, color = Mx.Dim
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
+            TextButton(help = "sniff.quic", 
                 onClick = { SnifferState.blockQuic.value = !blockQuic },
                 contentPadding = PaddingValues(horizontal = 0.dp)
             ) { Text(if (blockQuic) "[quic:blocked]" else "[quic:allowed]", color = Mx.Dim, fontSize = 11.sp) }
@@ -164,14 +164,14 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
         )
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             listOf("", "tcp", "udp", "dns", "tls", "http", "quic", "flagged").forEach { f ->
-                TextButton(onClick = { filter = f; tab = "PACKETS" }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "sniff.filter", onClick = { filter = f; tab = "PACKETS" }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text(if (f.isEmpty()) "ALL" else f.uppercase(), color = if (filter == f) Mx.Phosphor else Mx.Dim, fontSize = 11.sp)
                 }
             }
         }
         Row {
             listOf("PACKETS", "FLOWS", "APPS").forEach { t ->
-                TextButton(onClick = { tab = t }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                TextButton(help = "sniff.tabs", onClick = { tab = t }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text(if (tab == t) "[$t]" else t, color = if (tab == t) Mx.Phosphor else Mx.Dim, fontSize = 12.sp)
                 }
             }
@@ -182,7 +182,7 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
                 "PACKETS" -> items(shown.take(800), key = { it.no }) { p -> PktRow(p, t0) { selected = p } }
                 "FLOWS" -> items(flows.take(300)) { f ->
                     Column(
-                        Modifier.fillMaxWidth().clickable { filter = "ip:${f.remote} port:${f.rport}"; tab = "PACKETS" }
+                        Modifier.fillMaxWidth().helpClick("sniff.flow") { filter = "ip:${f.remote} port:${f.rport}"; tab = "PACKETS" }
                             .background(Mx.Panel.copy(alpha = 0.9f)).padding(8.dp)
                     ) {
                         Text("${f.l4} ${f.host ?: f.remote}:${f.rport}", color = protoColor(f.l4), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -192,7 +192,7 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
                 }
                 else -> items(apps) { a ->
                     Column(
-                        Modifier.fillMaxWidth().clickable { filter = "app:${a.app}"; tab = "PACKETS" }
+                        Modifier.fillMaxWidth().helpClick("sniff.app") { filter = "app:${a.app}"; tab = "PACKETS" }
                             .background(Mx.Panel.copy(alpha = 0.9f)).padding(8.dp)
                     ) {
                         Text(a.app, color = Mx.Phosphor, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -233,7 +233,7 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(
+                TextButton(help = "sniff.flowfilter", 
                     onClick = {
                         val remote = if (sel.out) sel.dst else sel.src
                         val rport = if (sel.out) sel.dport else sel.sport
@@ -244,7 +244,7 @@ fun SnifferScreen(onBack: () -> Unit, onStart: () -> Unit, onStop: () -> Unit) {
                 ) { Text("[filter flow]", color = Mx.Phosphor, fontSize = 12.sp) }
             },
             dismissButton = {
-                TextButton(onClick = { selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "close", onClick = { selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[close]", color = Mx.Dim, fontSize = 12.sp)
                 }
             }
@@ -261,7 +261,7 @@ private fun DetailLine(s: String, c: Color) {
 private fun PktRow(p: Pkt, t0: Long, onClick: () -> Unit) {
     val c = if (p.flag != null) Mx.Amber else protoColor(p.proto)
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable { onClick() }.background(Mx.Panel.copy(alpha = 0.9f))
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).helpClick("sniff.packet") { onClick() }.background(Mx.Panel.copy(alpha = 0.9f))
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(c))
         Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp)) {

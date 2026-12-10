@@ -75,6 +75,9 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var adbOpen by remember { mutableStateOf(false) }
+    val lanRunning by com.example.secmon.detect.LanScanner.running.collectAsState()
+    val lanProgress by com.example.secmon.detect.LanScanner.progress.collectAsState()
+    LaunchedEffect(lanProgress) { if (lanRunning) output = lanProgress }
     val clip = LocalContext.current
 
     fun run() {
@@ -117,27 +120,27 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                 }, "[later]", { updDismissed = true })
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onOpenSniffer, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "nav.sniffer", onClick = onOpenSniffer, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[sniffer]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
-                TextButton(onClick = onOpenMap, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "nav.map", onClick = onOpenMap, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[map]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
-                TextButton(
+                TextButton(help = "home.scan", 
                     onClick = {
                         if (!scanOn) onRequestPermissions()
                         AppGraph.setScan(activity, !scanOn)
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text(if (scanOn) "[scan:ON]" else "[scan:off]", color = if (scanOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
-                TextButton(
+                TextButton(help = "home.bridge", 
                     onClick = {
                         AppGraph.setBridge(!bridgeOn)
                         output = if (!bridgeOn) "Bridge on at 127.0.0.1:47821. Run 'cli token' here for the token." else "Bridge off."
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text(if (bridgeOn) "[bridge:ON]" else "[bridge:off]", color = if (bridgeOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
-                TextButton(
+                TextButton(help = "home.token", 
                     onClick = {
                         val t = AppGraph.cli.token()
                         clip.getSystemService(android.content.ClipboardManager::class.java)
@@ -146,11 +149,31 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text("[copy token]", color = Mx.Phosphor, fontSize = 12.sp) }
-                TextButton(
+                TextButton(help = "home.adb", 
                     onClick = { adbOpen = !adbOpen },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text("[adb]", color = if (adbOpen) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
                 TextButton(
+                    help = "home.lan",
+                    onClick = {
+                        if (com.example.secmon.detect.LanScanner.running.value) {
+                            output = com.example.secmon.detect.LanScanner.progress.value
+                        } else {
+                            output = "LAN scan starting..."
+                            kotlin.concurrent.thread {
+                                val r = com.example.secmon.detect.LanScanner.scan(activity, AppGraph.sessions)
+                                output = com.example.secmon.detect.LanScanner.render(r)
+                            }
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[lan]", color = Mx.Phosphor, fontSize = 12.sp) }
+                TextButton(
+                    help = "home.help",
+                    onClick = { com.example.secmon.core.Help.indexOpen.value = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[?]", color = Mx.Phosphor, fontSize = 12.sp) }
+                TextButton(help = "home.audit", 
                     onClick = { AppGraph.audit(); output = "Audit started. New findings will appear in the list." },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text("[audit]", color = Mx.Dim, fontSize = 12.sp) }
@@ -167,7 +190,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
             }
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 6.dp)
-                    .clickable { AppGraph.netWatch.currentId?.let { selected = it } }
+                    .helpClick("home.netcard") { AppGraph.netWatch.currentId?.let { selected = it } }
                     .background(Mx.Panel.copy(alpha = 0.9f)).border(1.dp, netColor).padding(8.dp)
             ) {
                 Text(
@@ -184,7 +207,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                         fontSize = 11.sp, color = Mx.Dim
                     )
                     netConn?.let { nc ->
-                        TextButton(
+                        TextButton(help = "conn.approve", 
                             onClick = { if (nc.approved) AppGraph.sessions.forget(nc.id) else AppGraph.sessions.approve(nc.id) },
                             contentPadding = PaddingValues(0.dp)
                         ) {
@@ -202,7 +225,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     val on = stateFilter == st
                     Column(
                         Modifier.weight(1f)
-                            .heightIn(min = 48.dp).clickable { stateFilter = if (on) null else st }
+                            .heightIn(min = 48.dp).helpClick("home.state") { stateFilter = if (on) null else st }
                             .background(if (on) st.color().copy(alpha = 0.25f) else Mx.Panel.copy(alpha = 0.9f))
                             .border(1.dp, st.color())
                             .padding(8.dp)
@@ -215,7 +238,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
 
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 FILTERS.forEach { f ->
-                    TextButton(onClick = { filter = f }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    TextButton(help = "home.filter", onClick = { filter = f }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Text(f, color = if (filter == f) Mx.Phosphor else Mx.Dim, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
@@ -278,27 +301,27 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
             confirmButton = {
                 Row {
                     if (!sel.approved && sel.endedAt == null) {
-                        TextButton(onClick = { AppGraph.sessions.approve(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(help = "conn.approve", onClick = { AppGraph.sessions.approve(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[approve]", color = Mx.Phosphor, fontSize = 12.sp)
                         }
                     }
                     if (sel.approved) {
-                        TextButton(onClick = { AppGraph.sessions.forget(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(help = "conn.forget", onClick = { AppGraph.sessions.forget(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[forget]", color = Mx.Dim, fontSize = 12.sp)
                         }
                     }
                     if (sel.endedAt == null) {
-                        TextButton(onClick = { AppGraph.sessions.end(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        TextButton(help = "conn.end", onClick = { AppGraph.sessions.end(sel.id) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("[end]", color = Mx.Amber, fontSize = 12.sp)
                         }
                     }
-                    TextButton(onClick = { AppGraph.sessions.block(sel.id); selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    TextButton(help = "conn.block", onClick = { AppGraph.sessions.block(sel.id); selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                         Text("[block]", color = Red, fontSize = 12.sp)
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "close", onClick = { selected = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[close]", color = Mx.Dim, fontSize = 12.sp)
                 }
             }
@@ -310,7 +333,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
 fun ConnRow(c: Connection, onOpen: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { onOpen() }
+            Modifier.fillMaxWidth().helpClick("conn.row") { onOpen() }
                 .background(Mx.Panel.copy(alpha = 0.9f)).padding(10.dp),
             verticalAlignment = Alignment.Top
         ) {
@@ -324,7 +347,7 @@ fun ConnRow(c: Connection, onOpen: () -> Unit) {
                 c.flagReason?.let { Text("! $it", fontSize = 11.sp, color = Mx.Amber) }
             }
             if (c.endedAt == null && !c.approved) {
-                TextButton(onClick = { com.example.secmon.AppGraph.sessions.approve(c.id) }) {
+                TextButton(help = "conn.approve", onClick = { com.example.secmon.AppGraph.sessions.approve(c.id) }) {
                     Text("[approve]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
             }
@@ -383,7 +406,7 @@ private fun Banner(text: String, color: Color, a1: String, f1: () -> Unit, a2: S
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text, color = color, fontSize = 11.sp, modifier = Modifier.weight(1f))
-        TextButton(onClick = f1, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(a1, color = color, fontSize = 11.sp) }
-        TextButton(onClick = f2, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(a2, color = Mx.Dim, fontSize = 11.sp) }
+        TextButton(help = "banner.action", onClick = f1, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(a1, color = color, fontSize = 11.sp) }
+        TextButton(help = "banner.action", onClick = f2, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(a2, color = Mx.Dim, fontSize = 11.sp) }
     }
 }

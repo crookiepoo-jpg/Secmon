@@ -8,7 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 var page by remember { mutableStateOf("home") }
                 BackHandler(enabled = page != "home") { page = "home" }
                 androidx.compose.runtime.SideEffect { com.example.secmon.core.PerfAudit.screen = page }
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                 if (page == "log") {
                     DebugScreen(onBack = { page = "home" })
                 } else if (page == "map") {
@@ -76,6 +79,8 @@ class MainActivity : ComponentActivity() {
                         onStart = { requestCapture() },
                         onStop = { stopCapture() }
                     )
+                }
+                com.example.secmon.ui.HelpOverlay()
                 }
             }
         }

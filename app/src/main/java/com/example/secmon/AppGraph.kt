@@ -38,6 +38,7 @@ object AppGraph {
         if (::registry.isInitialized) return
         appCtx = ctx.applicationContext
         DebugLog.attach(ctx)
+        com.example.secmon.core.Help.attach(ctx)
         com.example.secmon.core.PerfAudit.attach(ctx)
         sessions.attach(ctx)
         Sightings.attach(ctx)
@@ -56,7 +57,7 @@ object AppGraph {
             register(ConnShowCmd(sessions)); register(ConnEndCmd(sessions)); register(ConnBlockCmd(sessions))
             register(SniffStatusCmd()); register(SniffDnsCmd()); register(SniffAppsCmd())
             register(ScanStatusCmd(sessions)); register(NetAuditCmd(net)); register(PermsAuditCmd(apps))
-            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli)); register(PerfCmd(ctx)); register(AdbInfoCmd()); register(MapKeyCmd(ctx)); register(MapBaseCmd())
+            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli)); register(PerfCmd(ctx)); register(AdbInfoCmd()); register(MapKeyCmd(ctx)); register(MapBaseCmd()); register(HelpCmd()); register(LanScanCmd(ctx, sessions)); register(LanListCmd())
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")
         IntegrityChecker(ctx).run().filter { it.value }.forEach { (k, _) ->

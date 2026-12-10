@@ -40,9 +40,14 @@ object TileLayer {
             "USGS The National Map (US only)", 18, true, 0.35f
         ),
         Provider(
-            "carto", "Dark streets",
-            "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-            "(c) OpenStreetMap contributors (c) CARTO", 19, true, 0.05f
+            "edark", "Dark gray",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 16, true, 0f
+        ),
+        Provider(
+            "estreet", "Streets",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 19, true, 0.45f
         ),
         Provider("gsat", "Google hybrid", "", "Imagery and map data (c) Google", 20, false, 0.3f, true, "satellite"),
         Provider("groad", "Google roads", "", "Map data (c) Google", 20, false, 0.2f, true, "roadmap")
@@ -67,7 +72,10 @@ object TileLayer {
         val p = ctx.applicationContext.getSharedPreferences("tiles", Context.MODE_PRIVATE)
         prefs = p
         cacheRoot = File(ctx.applicationContext.cacheDir, "tiles").apply { mkdirs() }
-        val id = p.getString("base", "none")
+        // CARTO tiles now need a key and returned watermarked images: drop them and move the choice to Esri dark gray
+        cacheRoot?.listFiles()?.filter { it.name.startsWith("carto_") }?.forEach { it.delete() }
+        val saved = p.getString("base", "none")
+        val id = if (saved == "carto") "edark" else saved
         base.value = providers.firstOrNull { it.id == id && (!it.needsKey || googleKey().isNotEmpty()) } ?: providers[0]
         pruneDisk()
     }

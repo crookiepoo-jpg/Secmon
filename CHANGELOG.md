@@ -1,10 +1,19 @@
 # SecMon changelog
 
+## 0.28
+- Help and learning for the whole app: long-press any button, chip or card for what it does, how it works, the CLI equivalent and its history.
+  `[?]` opens the help index with six short lessons. `sec help` and `sec help <topic>` give the same text in Termux.
+- LAN scanner: `[lan]` / `sec lan scan` / `sec lan list`. Sweeps the Wi-Fi network with TCP (open or refused), SSDP, mDNS, a slow retry for
+  sleeping devices, web banners and reverse DNS; sockets bound to the Wi-Fi network; confidence per device; new or risky devices open flagged cards.
+
+## 0.27
+- Replaced CARTO tiles (now key-only, watermarked) with Esri Dark gray and Esri Streets; old cached CARTO tiles are deleted.
+
 ## 0.26
 - Sources heard strongly are kept close to where they were heard (fixes a strong network drifting across the street).
 
 ## 0.25
-- Map underlays: Satellite (Esri), USGS imagery, Dark streets (CARTO) with no key; Google hybrid/roads with your own Map Tiles API key.
+- Map underlays: Satellite (Esri), USGS imagery, Dark gray and Streets (Esri) with no key; Google hybrid/roads with your own Map Tiles API key.
   Layers > Base chip cycles them. `sec map base <id>`, `sec map key paste`.
 
 ## 0.24

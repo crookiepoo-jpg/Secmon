@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -94,38 +93,38 @@ fun DebugScreen(onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "back", onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("< back", color = Mx.Dim, fontSize = 12.sp)
                 }
-                TextButton(onClick = {
+                TextButton(help = "diag.copy", onClick = {
                     val cm = ctx.getSystemService(ClipboardManager::class.java)
                     cm?.setPrimaryClip(ClipData.newPlainText("secmon log", DebugLog.report(ctx, true)))
                     note = "Copied (addresses and coordinates removed). Paste it into the chat."
                 }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[copy]", color = Mx.Phosphor, fontSize = 12.sp) }
-                TextButton(onClick = { openUrl(ctx, DebugLog.issueUrl(ctx)) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "diag.report", onClick = { openUrl(ctx, DebugLog.issueUrl(ctx)) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[report]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
-                TextButton(onClick = {
+                TextButton(help = "diag.share", onClick = {
                     val i = Intent(Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(Intent.EXTRA_SUBJECT, "SecMon log").putExtra(Intent.EXTRA_TEXT, DebugLog.report(ctx, true))
                     ctx.startActivity(Intent.createChooser(i, "Share log"))
                 }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("[share]", color = Mx.Phosphor, fontSize = 12.sp) }
-                TextButton(onClick = { thread { note = DebugLog.save(ctx) } }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "diag.save", onClick = { thread { note = DebugLog.save(ctx) } }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[save]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
-                TextButton(onClick = {
+                TextButton(help = "diag.perf", onClick = {
                     perf = "measuring..."
                     thread { perf = com.example.secmon.core.PerfAudit.report(ctx).text }
                 }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[perf]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
-                TextButton(onClick = { ping() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "diag.testmap", onClick = { ping() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[test map]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
-                TextButton(onClick = { UpdateChannel.check(ctx); note = "Checking for updates..." }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "diag.updates", onClick = { UpdateChannel.check(ctx); note = "Checking for updates..." }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[updates]", color = Mx.Phosphor, fontSize = 12.sp)
                 }
-                TextButton(onClick = { DebugLog.clear(); note = "Cleared." }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                TextButton(help = "diag.clear", onClick = { DebugLog.clear(); note = "Cleared." }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("[clear]", color = Red, fontSize = 12.sp)
                 }
             }
@@ -134,7 +133,7 @@ fun DebugScreen(onBack: () -> Unit) {
             Text("update feed: $feed", color = Mx.Dim, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (l in listOf("ALL", "THIS RUN", "WARN", "ERR")) {
-                    TextButton(onClick = { level = l }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    TextButton(help = "diag.level", onClick = { level = l }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                         Text(l, color = if (level == l) Mx.Phosphor else Mx.Dim, fontSize = 11.sp)
                     }
                 }
@@ -150,8 +149,8 @@ fun DebugScreen(onBack: () -> Unit) {
                 ) {
                     Text(pr, color = Mx.Phosphor, fontSize = 11.sp)
                     Row {
-                        TextButton(onClick = { perf = null }) { Text("[close]", color = Mx.Dim, fontSize = 12.sp) }
-                        TextButton(onClick = {
+                        TextButton(help = "close", onClick = { perf = null }) { Text("[close]", color = Mx.Dim, fontSize = 12.sp) }
+                        TextButton(help = "diag.perfreset", onClick = {
                             com.example.secmon.core.PerfAudit.reset(); perf = "window reset. Use the app, then tap [perf]."
                         }) { Text("[reset]", color = Red, fontSize = 12.sp) }
                     }
