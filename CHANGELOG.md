@@ -1,5 +1,8 @@
 # SecMon changelog
 
+## 0.32
+- Fix pairing: the ADB key is read as a plain RSA key (Conscrypt returns a non-CRT key object).
+
 ## 0.31
 - Full Wireless debugging pairing client inside the app (libadb-android: SPAKE2, TLS 1.3, AES-GCM). `[pair now]` or `adb pair <code>`.
 - A notification with a text field appears while the pairing dialog is open, so the code can be typed without leaving it.

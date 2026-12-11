@@ -194,8 +194,9 @@ object AdbPair {
             g.initialize(2048)
             f.writeBytes(g.generateKeyPair().private.encoded)
         }
-        val priv = kf.generatePrivate(PKCS8EncodedKeySpec(f.readBytes())) as RSAPrivateCrtKey
-        val pub = kf.generatePublic(RSAPublicKeySpec(priv.modulus, priv.publicExponent))
+        val priv = kf.generatePrivate(PKCS8EncodedKeySpec(f.readBytes())) as java.security.interfaces.RSAPrivateKey
+        // Generated keys always use the standard public exponent 65537.
+        val pub = kf.generatePublic(RSAPublicKeySpec(priv.modulus, BigInteger.valueOf(65537)))
         return priv to pub
     }
 

@@ -164,8 +164,8 @@ object AdbAuth {
         val kf = KeyFactory.getInstance("RSA")
         if (f.exists()) {
             try {
-                val priv = kf.generatePrivate(PKCS8EncodedKeySpec(f.readBytes())) as RSAPrivateCrtKey
-                val pub = kf.generatePublic(RSAPublicKeySpec(priv.modulus, priv.publicExponent))
+                val priv = kf.generatePrivate(PKCS8EncodedKeySpec(f.readBytes())) as java.security.interfaces.RSAPrivateKey
+                val pub = kf.generatePublic(RSAPublicKeySpec(priv.modulus, BigInteger.valueOf(65537)))
                 return KeyPair(pub, priv)
             } catch (e: Exception) {
                 f.delete()
