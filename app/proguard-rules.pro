@@ -1,3 +1,7 @@
 -keep class com.example.secmon.cli.** { *; }
 -keep class com.example.secmon.net.SnifferVpnService { *; }
 -dontwarn **
+-keep class io.github.muntashirakon.** { *; }
+-keep class com.github.muntashirakon.** { *; }
+-keep class org.conscrypt.** { *; }
+-keep class com.example.secmon.core.AdbPair$Mgr { *; }

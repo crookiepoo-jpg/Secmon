@@ -22,7 +22,36 @@ class PerfCmd(private val ctx: Context) : Command {
 class AdbInfoCmd : Command {
     override val name = "adb info"
     override val tier = Tier.NORMAL
-    override fun run(a: Args) = CommandResult(com.example.secmon.core.AdbHelper.info())
+    override fun run(a: Args) = CommandResult(
+        com.example.secmon.core.AdbHelper.info() +
+            com.example.secmon.core.AdbAuth.status.value.let { if (it.isEmpty()) "" else "\n# prompt: $it" } +
+            com.example.secmon.core.AdbPair.status.value.let { if (it.isEmpty()) "" else "\n# pair: $it" }
+    )
+}
+
+/** `sec adb pair <code>` pairs this app with the open Wireless debugging pairing dialog, then opens TCP 5555. */
+class AdbPairCmd(private val ctx: Context) : Command {
+    override val name = "adb pair"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val code = a.positional.firstOrNull()?.filter { it.isDigit() }
+        if (code.isNullOrEmpty()) return CommandResult("Usage: adb pair <6-digit code>   (open Pair device with pairing code first)")
+        val p = com.example.secmon.core.AdbHelper.pairing.value
+            ?: return CommandResult("No pairing dialog found. Open Wireless debugging > Pair device with pairing code, then retry.")
+        com.example.secmon.core.AdbPair.pair(ctx, p.host, p.port, code, null)
+        return CommandResult("Pairing started. Check progress with: adb info")
+    }
+}
+
+/** `sec adb prompt` makes the phone show Android's approve dialog for SecMon's own ADB key. */
+class AdbPromptCmd(private val ctx: Context) : Command {
+    override val name = "adb prompt"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val c = com.example.secmon.core.AdbHelper.connect.value
+        com.example.secmon.core.AdbAuth.prompt(ctx, c?.host, c?.port)
+        return CommandResult("Asking the phone to show the approve dialog. Look at the phone, then run: adb info")
+    }
 }
 
 /** `sec map key paste` saves a Google Map Tiles API key from the clipboard. `sec map key clear` removes it. */

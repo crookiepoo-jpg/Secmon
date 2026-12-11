@@ -231,6 +231,15 @@ object Help {
         t("adb.pair", "ADB", "[copy pair cmd]", "Copies adb pair with the live pairing address. Paste it in Termux, then type the 6-digit code.", "Address found by mDNS while the pairing dialog is open.", listOf("adb pair <ip:port>", "adb info"), "0.20"),
         t("adb.connect", "ADB", "[copy connect cmd]", "Copies adb connect with the live connect address.", "The connect port is different from the pairing port.", listOf("adb connect <ip:port>"), "0.20"),
         t("adb.script", "ADB", "[copy script cmd]", "Copies the one command that does the whole hookup in Termux.", "scripts/adbhook.sh restarts the adb server, pairs, connects and lists devices.", listOf("bash ~/secmon/scripts/adbhook.sh"), "0.20"),
+        t("adb.prompt", "ADB", "[show approve dialog]",
+            "Makes Android pop up its own approve dialog on this phone for SecMon's ADB key. Tick Always allow and tap Allow.",
+            "A small ADB client connects to adbd on 127.0.0.1:5555 and the Wi-Fi address, answers the AUTH challenge, then offers the public key, which is what makes adbd show Allow USB debugging. It only works while classic TCP mode is on (adb tcpip 5555). Wireless debugging is TLS: it needs the pairing-code dialog from Settings instead, and the app tells you when it finds that.",
+            listOf("adb prompt", "adb info"), "0.30"),
+        t("adb.pairnow", "ADB", "[pair now]",
+            "Pairs this app with Wireless debugging using the 6-digit code, with no computer. Afterwards it opens classic ADB on port 5555 so Termux can connect.",
+            "Full pairing client: TLS 1.3 to the pairing port, the code plus the TLS exported key feed SPAKE2, then the app's RSA public key is sent encrypted with AES-128-GCM. This is the same exchange as adb pair. SecMon then connects and sends tcpip:5555.",
+            listOf("adb pair <code>", "adb info"), "0.31"),
+        t("adb.closetcp", "ADB", "[close 5555]", "Closes classic ADB on port 5555 again.", "Connects with the paired key and sends the usb: service, which restarts adbd in USB mode.", listOf("(in-app only)"), "0.31"),
         t("adb.approve", "ADB", "[approve ADB]", "Approves every unapproved ADB item in one tap.", "SessionManager.approve for each Source.ADB card that is still active.", listOf("conn approve <id>"), "0.20"),
 
         // ---------------- Diagnostics ----------------

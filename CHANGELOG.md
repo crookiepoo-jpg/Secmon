@@ -1,5 +1,17 @@
 # SecMon changelog
 
+## 0.31
+- Full Wireless debugging pairing client inside the app (libadb-android: SPAKE2, TLS 1.3, AES-GCM). `[pair now]` or `adb pair <code>`.
+- A notification with a text field appears while the pairing dialog is open, so the code can be typed without leaving it.
+- After pairing the app connects and opens classic ADB on 5555, so Termux just runs `adb connect 127.0.0.1:5555` and approves Android's dialog. `[close 5555]` undoes it.
+- scripts/addjitpack.sh adds the JitPack repository to settings.gradle once.
+
+## 0.30
+- ADB hookup now pops Android's approve dialog: opening the [adb] panel (or `adb prompt`, or adbhook.sh) makes SecMon's built-in ADB client
+  knock on adbd so "Allow USB debugging?" appears for its key. `[show approve dialog]` retries. Needs classic TCP ADB (port 5555);
+  Wireless debugging still uses the pairing-code dialog from Settings, and the panel says so when it detects it.
+- adbhook.sh waits up to 60 s for you to approve an "unauthorized" device.
+
 ## 0.29
 - BLE close-in tracking: `[track this device]` on a BLE source starts a fast scan filtered to its address, with a live signal meter,
   warmer/colder trend, walk trail coloured by signal, finer position fit with an error ring, a "walk here" flag for the unmeasured side,

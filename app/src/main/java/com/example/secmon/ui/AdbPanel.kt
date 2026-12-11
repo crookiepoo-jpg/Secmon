@@ -15,9 +15,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.secmon.AppGraph
+import com.example.secmon.core.AdbAuth
 import com.example.secmon.core.AdbHelper
+import com.example.secmon.core.AdbPair
 import com.example.secmon.model.Source
 
 /** ADB hookup helper: auto-finds the pairing and connect ports and gives one-tap copy and approve. */
@@ -39,6 +44,30 @@ fun AdbPanel(onClose: () -> Unit) {
     val conn by AdbHelper.connect.collectAsState()
     val conns by AppGraph.sessions.connections.collectAsState()
     var note by remember { mutableStateOf("") }
+    val ask by AdbAuth.status.collectAsState()
+    val asking by AdbAuth.busy.collectAsState()
+
+    val pairMsg by AdbPair.status.collectAsState()
+    val pairing by AdbPair.busy.collectAsState()
+    var code by remember { mutableStateOf("") }
+    val notifPerm = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+
+    // The pairing dialog closes when SecMon comes to the front, so the code is typed into a notification instead.
+    LaunchedEffect(pair) {
+        val h = pair
+        if (h != null) AdbPair.showNote(ctx, h) else AdbPair.cancelNote(ctx)
+    }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    // Auto hookup: as soon as the panel opens, ask Android to show its approve dialog.
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1200)
+        AdbAuth.prompt(ctx, AdbHelper.connect.value?.host, AdbHelper.connect.value?.port)
+    }
 
     DisposableEffect(Unit) {
         AdbHelper.start(ctx)
@@ -54,7 +83,7 @@ fun AdbPanel(onClose: () -> Unit) {
     val btn = PaddingValues(horizontal = 6.dp)
 
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 260.dp).background(Mx.Panel.copy(alpha = 0.95f))
+        Modifier.fillMaxWidth().heightIn(max = 360.dp).background(Mx.Panel.copy(alpha = 0.95f))
             .border(1.dp, Mx.Line).verticalScroll(rememberScrollState()).padding(8.dp)
     ) {
         Text("> ADB HOOKUP_", color = Mx.Phosphor, fontSize = 14.sp)
@@ -71,6 +100,9 @@ fun AdbPanel(onClose: () -> Unit) {
             TextButton(help = "adb.devsettings", onClick = {
                 runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }, contentPadding = btn) { Text("[open dev settings]", color = Mx.Phosphor, fontSize = 12.sp) }
+            TextButton(help = "adb.prompt", onClick = {
+                AdbAuth.prompt(ctx, conn?.host, conn?.port)
+            }, contentPadding = btn) { Text(if (asking) "[asking...]" else "[show approve dialog]", color = Mx.Phosphor, fontSize = 12.sp) }
             TextButton(help = "adb.pair", onClick = { pair?.let { copy("adb pair", "adb pair ${it.host}:${it.port}") } ?: run { note = "No pairing dialog found yet." } },
                 contentPadding = btn) { Text("[copy pair cmd]", color = Mx.Phosphor, fontSize = 12.sp) }
             TextButton(help = "adb.connect", onClick = { conn?.let { copy("adb connect", "adb connect ${it.host}:${it.port}") } ?: run { note = "Wireless debugging not found." } },
@@ -79,6 +111,33 @@ fun AdbPanel(onClose: () -> Unit) {
                 Text("[copy script cmd]", color = Mx.Phosphor, fontSize = 12.sp)
             }
         }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("pairing code", color = Mx.Dim, fontSize = 12.sp) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Mx.Phosphor, unfocusedTextColor = Mx.Phosphor,
+                    focusedBorderColor = Mx.Phosphor, unfocusedBorderColor = Mx.Line, cursorColor = Mx.Phosphor
+                ),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
+                )
+            )
+            TextButton(help = "adb.pairnow", onClick = {
+                val h = pair
+                if (h == null) note = "No pairing dialog open. Tap [open dev settings] > Wireless debugging > Pair device with pairing code."
+                else if (code.length < 6) note = "Type the 6-digit code first."
+                else AdbPair.pair(ctx, h.host, h.port, code, conn)
+            }, contentPadding = btn) { Text(if (pairing) "[pairing...]" else "[pair now]", color = Mx.Phosphor, fontSize = 13.sp) }
+            TextButton(help = "adb.closetcp", onClick = { AdbPair.closeTcp(ctx) }, contentPadding = btn) {
+                Text("[close 5555]", color = Mx.Dim, fontSize = 11.sp)
+            }
+        }
+        if (pairMsg.isNotEmpty()) Text(pairMsg, color = if (pairing) Mx.Amber else Mx.Phosphor, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
+        if (ask.isNotEmpty()) Text(ask, color = if (asking) Mx.Amber else Mx.Dim, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
         if (pending.isNotEmpty()) {
             TextButton(help = "adb.approve", onClick = {
                 pending.forEach { AppGraph.sessions.approve(it.id) }
