@@ -255,9 +255,21 @@ object Help {
                 "integrity check", "net status", "net audit", "perms audit --risky", "nfc services", "bundle status",
                 "conn list", "conn show <id>", "conn approve <id>", "conn end <id>", "conn block <id>",
                 "sniff status", "sniff dns", "sniff apps", "scan status",
-                "lan scan", "lan list", "adb info", "map base <id>", "map key paste",
+                "lan scan", "lan list", "ble track <address>", "ble status", "ble stop", "adb info", "map base <id>", "map key paste",
                 "perf", "perf reset", "help", "help <topic>", "cli token"
             ), "0.4", "0.19: perf", "0.20: adb info", "0.25: map base, map key", "0.28: lan scan, lan list, help"),
+        t("ble.track", "Map", "[track this device]",
+            "Close-in tracking for one Bluetooth LE device once it is roughly located. Gives a live signal meter, which way is warmer, a finer position with an error circle, and where to walk next.",
+            "Starts a fast scan filtered to that device's address. The signal is smoothed with a Kalman filter, your GPS trail is kept every 1.5 m, and a grid search fits three path-loss models around the rough spot to find the best position and a 1-sigma error. The flag shows the unmeasured side nearest you. Devices that rotate their address cannot be followed.",
+            listOf("ble track <address>", "ble status", "ble stop"), "0.29"),
+        t("ble.stop", "Map", "[stop] (tracking)", "Ends tracking and returns the scanner and GPS to normal power use.", "Stops the filtered scan and releases the fast-GPS hold.", listOf("ble stop"), "0.29"),
+        t("ble.focus", "Map", "[show fix]", "Zooms the map onto the best position estimate for the tracked device.", "Pans to the fit and zooms to at least 2x.", listOf("ble status"), "0.29"),
+        t("ble.buzz", "Map", "[buzz]", "Vibrates faster as the signal gets stronger, so you can search without watching the screen.", "A pulse every 1.6 s when weak down to every 0.2 s when strong. It stops if the device is not heard for 6 s.", listOf("(in-app only)"), "0.29"),
+        t("ble.copy", "Map", "[copy fix]", "Copies the best position as latitude,longitude.", "Pasteable into any maps app.", listOf("ble status"), "0.29"),
+        t("learn.7", "Learn", "7. Finding a Bluetooth device",
+            "Open the map, tap the BLE dot or its row in [list], then [track this device]. Walk slowly in a line, turn 90 degrees, walk again. Follow warmer. Stop when you are about 1 m away.",
+            "Signal strength falls with distance but is noisy indoors, so the app combines many readings from many spots. Walking around the device from different sides gives the best fix.",
+            listOf("ble track <address>", "ble status"), "0.29"),
         t("lan.scan", "CLI", "lan scan / lan list", "Scan the local network, or show the last result.", "See home.lan for how the scan works. Takes 15 to 30 s.", listOf("lan scan", "lan list", "lan scan --json"), "0.28")
     )
 }

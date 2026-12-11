@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
@@ -119,6 +120,58 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
             adapter.bluetoothLeScanner?.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), cb)
         } catch (e: Exception) {
             bleCallback = null
+        }
+    }
+
+    private var trackCb: ScanCallback? = null
+
+    private fun companyName(id: Int) = when (id) {
+        0x004C -> "Apple"; 0x0006 -> "Microsoft"; 0x00E0 -> "Google"; 0x0075 -> "Samsung"
+        0x0059 -> "Nordic"; 0x012D -> "Sony"; 0x009E -> "Bose"; 0x0087 -> "Garmin"
+        else -> "0x%04X".format(id)
+    }
+
+    private fun advInfo(r: ScanResult): String {
+        val rec = r.scanRecord
+        val parts = ArrayList<String>()
+        parts += if (r.isConnectable) "connectable" else "not connectable"
+        val tx = rec?.txPowerLevel ?: Int.MIN_VALUE
+        if (tx != Int.MIN_VALUE && tx != 127) parts += "tx $tx dBm"
+        val m = rec?.manufacturerSpecificData
+        if (m != null && m.size() > 0) parts += "maker " + (0 until m.size()).joinToString("/") { companyName(m.keyAt(it)) }
+        val svc = rec?.serviceUuids
+        if (svc != null && svc.isNotEmpty()) parts += "services " + svc.take(2).joinToString(",") { it.uuid.toString().substring(0, 8) }
+        return parts.joinToString(", ")
+    }
+
+    /** Fast scan limited to one address while the BLE tracker is open. Pass null to stop. */
+    fun trackBle(addr: String?) {
+        val old = trackCb
+        val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
+        if (old != null) {
+            runCatching { adapter?.bluetoothLeScanner?.stopScan(old) }
+            trackCb = null
+        }
+        if (addr == null || adapter == null || !adapter.isEnabled) return
+        val canScan = if (Build.VERSION.SDK_INT >= 31) has(Manifest.permission.BLUETOOTH_SCAN)
+        else has(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (!canScan) return
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val el = result.timestampNanos / 1_000_000L
+                com.example.secmon.geo.BleTracker.onResult(result.rssi, el, advInfo(result))
+                Sightings.record("BLE", addr, result.scanRecord?.deviceName ?: addr, result.rssi, false, el)
+            }
+        }
+        trackCb = cb
+        try {
+            adapter.bluetoothLeScanner?.startScan(
+                listOf(ScanFilter.Builder().setDeviceAddress(addr).build()),
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb
+            )
+        } catch (e: Exception) {
+            trackCb = null
+            DebugLog.w("ble", "track scan failed: ${e.message}")
         }
     }
 

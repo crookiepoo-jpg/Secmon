@@ -254,7 +254,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     output,
                     fontSize = 12.sp,
                     color = Mx.Phosphor,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(max = if (output.length > 400) 300.dp else 160.dp)
                         .background(Mx.Panel.copy(alpha = 0.92f)).verticalScroll(rememberScrollState()).padding(8.dp)
                 )
             }

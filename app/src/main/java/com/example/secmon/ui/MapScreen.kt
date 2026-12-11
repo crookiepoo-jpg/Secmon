@@ -72,6 +72,7 @@ import com.example.secmon.geo.Geo
 import com.example.secmon.geo.LocationTracker
 import com.example.secmon.geo.OsmFetcher
 import com.example.secmon.geo.PlaceContext
+import com.example.secmon.geo.BleTracker
 import com.example.secmon.geo.Sightings
 import com.example.secmon.geo.TileLayer
 import kotlinx.coroutines.Dispatchers
@@ -95,7 +96,10 @@ private val C_PARK = Color(0xFF22C55E)
 
 private val radiusOptions = listOf(30 to "100ft", 100 to "1", 200 to "2", 300 to "3", 400 to "4", 500 to "5", 600 to "6")
 
-private class Pick(val title: String, val color: Color, val lines: List<String>, val id: String? = null)
+private class Pick(
+    val title: String, val color: Color, val lines: List<String>, val id: String? = null,
+    val track: String? = null, val roughLat: Double? = null, val roughLon: Double? = null
+)
 private class Hit(val at: Offset, val obj: Any)
 
 private class MapLayers(
@@ -358,7 +362,11 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
             lines.add("public map context:")
             PlaceContext.lines(md, o.lat, o.lon, if (o.kind == "WIFI" && o.label != "<hidden>") o.label else null).forEach { lines.add("  $it") }
         }
-        return Pick(o.label.ifEmpty { o.id }, if (o.flag) C_CAM else kindColor(o.kind), lines, o.kind + "|" + o.id)
+        return Pick(
+            o.label.ifEmpty { o.id }, if (o.flag) C_CAM else kindColor(o.kind), lines, o.kind + "|" + o.id,
+            track = if (o.kind == "BLE") o.id else null,
+            roughLat = if (o.located) o.lat else null, roughLon = if (o.located) o.lon else null
+        )
     }
     val f = o as OsmFetcher.Feature
     lines.add("${f.kind.lowercase()}: ${f.sub}")
@@ -389,6 +397,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var pan by remember { mutableStateOf(Offset.Zero) }
     var layers by remember { mutableStateOf(setOf("WIFI", "BLE", "CELL", "CAM", "BLD", "ROAD", "HEAT", "POI")) }
     var sel by remember { mutableStateOf<Pick?>(null) }
+    val trk by BleTracker.state.collectAsState()
     var note by remember { mutableStateOf("") }
     var listOn by remember { mutableStateOf(false) }
     var layersOn by remember { mutableStateOf(false) }
@@ -482,7 +491,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             sel = Pick(r.label.ifEmpty { r.id }, kindColor(r.kind), listOf(
                 kindName(r.kind), "id: ${r.id}", "signal: ${r.rssi} dBm",
                 "not placed: GPS was too weak or you have not moved. Distance is only about ${rangeM(r.kind, r.rssi).roundToInt()} m, direction unknown."
-            ))
+            ), track = if (r.kind == "BLE") r.id else null)
         }
     }
 
@@ -663,6 +672,40 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 hits.add(Hit(p, e))
             }
 
+            // BLE tracker: walk trail coloured by signal, best fix with its error ring, and the suggested waypoint
+            trk?.let { t ->
+                for (s in t.samples) {
+                    val sp = Offset(px(s.lon), py(s.lat))
+                    if (!vis(sp)) continue
+                    drawCircle(androidx.compose.ui.graphics.lerp(Color(0xFF2E7DFF), Color(0xFFFF3B30), strength(s.rssi.roundToInt())), 3.dp.toPx(), sp)
+                }
+                val tl = t.estLat
+                val to = t.estLon
+                if (tl != null && to != null) {
+                    val e = Offset(px(to), py(tl))
+                    val er = (t.errM.toFloat() * ppm).coerceAtLeast(10f)
+                    drawCircle(Color.White.copy(alpha = 0.16f), er, e)
+                    drawCircle(Color.White.copy(alpha = 0.8f), er, e, style = Stroke(width = 1.dp.toPx()))
+                    val arm = 10.dp.toPx()
+                    drawLine(Color.White, Offset(e.x - arm, e.y), Offset(e.x + arm, e.y), 2.dp.toPx())
+                    drawLine(Color.White, Offset(e.x, e.y - arm), Offset(e.x, e.y + arm), 2.dp.toPx())
+                    drawLine(Color.White.copy(alpha = 0.5f), you, e, 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+                    val dm = Geo.dist(fx.lat, fx.lon, tl, to).roundToInt()
+                    txt(textPaint, "$dm m +/-${t.errM.roundToInt()}", e.x + 12.dp.toPx(), e.y - 12.dp.toPx(), Color.White.toArgb(), 11f)
+                }
+                val wl = t.wayLat
+                val wo = t.wayLon
+                if (wl != null && wo != null) {
+                    val w = Offset(px(wo), py(wl))
+                    val path = Path().apply {
+                        moveTo(w.x, w.y - 10.dp.toPx()); lineTo(w.x + 8.dp.toPx(), w.y)
+                        lineTo(w.x, w.y + 10.dp.toPx()); lineTo(w.x - 8.dp.toPx(), w.y); close()
+                    }
+                    drawPath(path, Mx.Amber)
+                    txt(textPaint, "walk here", w.x + 12.dp.toPx(), w.y + 4.dp.toPx(), Mx.Amber.toArgb(), 10f)
+                }
+            }
+
             // you: accuracy, ripple, dot
             val acc = (fx.acc * ppm).coerceAtLeast(8f)
             drawCircle(Mx.Phosphor.copy(alpha = 0.08f), acc, you)
@@ -766,6 +809,25 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                     }
                 }
             }
+            if (trk != null) {
+                Glass(Modifier.fillMaxWidth()) {
+                    TrackPanel(
+                        s = trk!!, myLat = fix?.lat, myLon = fix?.lon,
+                        onStop = { BleTracker.stop(ctx) },
+                        onFocus = {
+                            val t = trk
+                            val fx = fix
+                            if (t?.estLat != null && t.estLon != null && fx != null) {
+                                val base = lastPpm[0] / zoom
+                                val dx = (t.estLon - fx.lon) * 111320.0 * cos(Math.toRadians(fx.lat))
+                                val dy = (t.estLat - fx.lat) * 110540.0
+                                zoom = max(zoom, 2f)
+                                pan = Offset((-dx * base * zoom).toFloat(), (dy * base * zoom).toFloat())
+                            }
+                        }
+                    )
+                }
+            }
             if (listOn) {
                 Glass(Modifier.fillMaxWidth()) {
                     SourceList(
@@ -789,10 +851,22 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         Column(Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
                             for (l in p.lines) Text(l, color = if (l.startsWith("!")) Mx.Amber else Mx.Dim, fontSize = 11.sp)
                         }
+                        if (p.track != null) {
+                            TextButton(
+                                help = "ble.track",
+                                onClick = {
+                                    BleTracker.start(ctx, p.track, p.title, p.roughLat, p.roughLon)
+                                    radiusM = 30; zoom = 1f; pan = Offset.Zero
+                                    listOn = false
+                                    sel = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp)
+                            ) { Text("[track this device]", color = Mx.Phosphor, fontSize = 13.sp) }
+                        }
                     }
                 }
             }
-            Glass(Modifier.fillMaxWidth()) {
+            if (trk == null) Glass(Modifier.fillMaxWidth()) {
                 val src = data?.source ?: "no map yet"
                 val gps = fix?.let { "GPS +/- ${it.acc.roundToInt()} m" } ?: "waiting for location"
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {

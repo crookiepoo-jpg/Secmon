@@ -87,3 +87,35 @@ class HelpCmd : Command {
         return CommandResult(com.example.secmon.core.Help.render(t))
     }
 }
+
+/** `sec ble track <address>` starts close-in tracking, `ble status` shows guidance, `ble stop` ends it. */
+class BleTrackCmd(private val ctx: Context) : Command {
+    override val name = "ble track"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val addr = a.positional.firstOrNull()?.uppercase() ?: return CommandResult("Usage: ble track <address>   (see: lan list / scan status / map [list])")
+        com.example.secmon.geo.BleTracker.start(ctx, addr, addr, null, null)
+        return CommandResult("Tracking $addr. Walk slowly with the map open, then run: ble status")
+    }
+}
+
+class BleStatusCmd : Command {
+    override val name = "ble status"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val s = com.example.secmon.geo.BleTracker.state.value ?: return CommandResult("Not tracking. Run: ble track <address>")
+        val f = com.example.secmon.geo.LocationTracker.fix.value
+        val lines = com.example.secmon.geo.BleTracker.guidance(s, f?.lat, f?.lon, System.currentTimeMillis())
+        val fix = if (s.estLat != null && s.estLon != null) "fix %.6f,%.6f +/- %.0f m".format(s.estLat, s.estLon, s.errM) else "no fix yet"
+        return CommandResult("tracking ${s.label}  ${s.smooth.toInt()} dBm  ${s.samples.size} points  $fix\n" + lines.joinToString("\n") { "- $it" })
+    }
+}
+
+class BleStopCmd(private val ctx: Context) : Command {
+    override val name = "ble stop"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        com.example.secmon.geo.BleTracker.stop(ctx)
+        return CommandResult("Tracking stopped.")
+    }
+}

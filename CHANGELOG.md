@@ -1,5 +1,11 @@
 # SecMon changelog
 
+## 0.29
+- BLE close-in tracking: `[track this device]` on a BLE source starts a fast scan filtered to its address, with a live signal meter,
+  warmer/colder trend, walk trail coloured by signal, finer position fit with an error ring, a "walk here" flag for the unmeasured side,
+  optional vibration that speeds up as you get closer, and `ble track|status|stop` in the CLI.
+- LAN scan results scroll in a taller panel.
+
 ## 0.28
 - Help and learning for the whole app: long-press any button, chip or card for what it does, how it works, the CLI equivalent and its history.
   `[?]` opens the help index with six short lessons. `sec help` and `sec help <topic>` give the same text in Termux.
