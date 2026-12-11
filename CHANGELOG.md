@@ -1,5 +1,8 @@
 # SecMon changelog
 
+## 0.35
+- scripts/adbbaseline.sh: create, check, approve and status for an approved/normal baseline (apps, permissions, powers, accessibility and admins, settings, listening sockets, platform), tamper-checked and hashed.
+
 ## 0.34
 - In-app ADB shell: command box, quick checks ([apps] [sockets] [access] [patch] [who]) and `sec adb run <command>` using the paired connection.
 
