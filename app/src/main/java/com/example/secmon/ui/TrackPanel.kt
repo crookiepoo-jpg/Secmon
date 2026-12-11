@@ -45,6 +45,14 @@ fun TrackPanel(s: BleTracker.State, myLat: Double?, myLon: Double?, onStop: () -
             delay(1000)
         }
     }
+    // If nothing is heard for 12 s, restart the filtered scan (Android sometimes drops long scans).
+    LaunchedEffect(s.addr) {
+        while (true) {
+            delay(12_000)
+            val cur = BleTracker.state.value ?: break
+            if (System.currentTimeMillis() - cur.heardAt > 12_000) com.example.secmon.AppGraph.scanner.trackBle(cur.addr)
+        }
+    }
     val buzz by BleTracker.buzz.collectAsState()
     val st = ((s.smooth + 95f) / 55f).coerceIn(0f, 1f)
     val mark = if (s.trend > 0) "rising" else if (s.trend < 0) "falling" else "steady"

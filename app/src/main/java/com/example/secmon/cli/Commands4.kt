@@ -194,3 +194,22 @@ class BleStopCmd(private val ctx: Context) : Command {
         return CommandResult("Tracking stopped.")
     }
 }
+
+/** `sec selftest [deep]` checks every feature and prints the fix for anything wrong. `sec crash [clear]` shows recorded crashes. */
+class SelfTestCmd(private val ctx: Context) : Command {
+    override val name = "selftest"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val deep = a.positional.firstOrNull() == "deep"
+        return CommandResult(com.example.secmon.core.SelfTest.render(com.example.secmon.core.SelfTest.run(ctx, deep)))
+    }
+}
+
+class CrashCmd : Command {
+    override val name = "crash"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        if (a.positional.firstOrNull() == "clear") { com.example.secmon.core.Guard.clear(); return CommandResult("crash log cleared") }
+        return CommandResult(com.example.secmon.core.Guard.readLog())
+    }
+}

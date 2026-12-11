@@ -37,6 +37,7 @@ object AppGraph {
     fun init(ctx: Context) {
         if (::registry.isInitialized) return
         appCtx = ctx.applicationContext
+        com.example.secmon.core.Guard.install(ctx)
         DebugLog.attach(ctx)
         com.example.secmon.core.Help.attach(ctx)
         com.example.secmon.core.PerfAudit.attach(ctx)
@@ -52,12 +53,13 @@ object AppGraph {
         registry = CommandRegistry(sessions)
         cli = CliServer(ctx, sessions, registry)
         registry.apply {
-            register(IntegrityCheckCmd(ctx)); register(NetStatusCmd(ctx))
-            register(ConnListCmd(sessions)); register(ConnApproveCmd(sessions))
-            register(ConnShowCmd(sessions)); register(ConnEndCmd(sessions)); register(ConnBlockCmd(sessions))
-            register(SniffStatusCmd()); register(SniffDnsCmd()); register(SniffAppsCmd())
-            register(ScanStatusCmd(sessions)); register(NetAuditCmd(net)); register(PermsAuditCmd(apps))
-            register(NfcServicesCmd(ctx)); register(BundleStatusCmd(ctx)); register(CliTokenCmd(cli)); register(PerfCmd(ctx)); register(AdbInfoCmd()); register(AdbPromptCmd(ctx)); register(AdbPairCmd(ctx)); register(AdbRunCmd(ctx)); register(AdbScanCmd(ctx)); register(AdbLocateCmd(ctx)); register(MapKeyCmd(ctx)); register(MapBaseCmd()); register(HelpCmd()); register(LanScanCmd(ctx, sessions)); register(LanListCmd()); register(BleTrackCmd(ctx)); register(BleStatusCmd()); register(BleStopCmd(ctx))
+            register(com.example.secmon.cli.Safe(IntegrityCheckCmd(ctx))); register(com.example.secmon.cli.Safe(NetStatusCmd(ctx)))
+            register(com.example.secmon.cli.Safe(ConnListCmd(sessions))); register(com.example.secmon.cli.Safe(ConnApproveCmd(sessions)))
+            register(com.example.secmon.cli.Safe(ConnShowCmd(sessions))); register(com.example.secmon.cli.Safe(ConnEndCmd(sessions))); register(com.example.secmon.cli.Safe(ConnBlockCmd(sessions)))
+            register(com.example.secmon.cli.Safe(SniffStatusCmd())); register(com.example.secmon.cli.Safe(SniffDnsCmd())); register(com.example.secmon.cli.Safe(SniffAppsCmd()))
+            register(com.example.secmon.cli.Safe(ScanStatusCmd(sessions))); register(com.example.secmon.cli.Safe(NetAuditCmd(net))); register(com.example.secmon.cli.Safe(PermsAuditCmd(apps)))
+            register(com.example.secmon.cli.Safe(NfcServicesCmd(ctx))); register(com.example.secmon.cli.Safe(BundleStatusCmd(ctx))); register(com.example.secmon.cli.Safe(CliTokenCmd(cli))); register(com.example.secmon.cli.Safe(PerfCmd(ctx))); register(com.example.secmon.cli.Safe(AdbInfoCmd())); register(com.example.secmon.cli.Safe(AdbPromptCmd(ctx))); register(com.example.secmon.cli.Safe(AdbPairCmd(ctx))); register(com.example.secmon.cli.Safe(AdbRunCmd(ctx))); register(com.example.secmon.cli.Safe(AdbScanCmd(ctx))); register(com.example.secmon.cli.Safe(AdbLocateCmd(ctx))); register(com.example.secmon.cli.Safe(MapKeyCmd(ctx))); register(com.example.secmon.cli.Safe(MapBaseCmd())); register(com.example.secmon.cli.Safe(HelpCmd())); register(com.example.secmon.cli.Safe(LanScanCmd(ctx, sessions))); register(com.example.secmon.cli.Safe(LanListCmd())); register(com.example.secmon.cli.Safe(BleTrackCmd(ctx))); register(com.example.secmon.cli.Safe(BleStatusCmd())); register(com.example.secmon.cli.Safe(BleStopCmd(ctx)))
+            register(com.example.secmon.cli.Safe(SelfTestCmd(ctx))); register(com.example.secmon.cli.Safe(CrashCmd()))
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")
         IntegrityChecker(ctx).run().filter { it.value }.forEach { (k, _) ->

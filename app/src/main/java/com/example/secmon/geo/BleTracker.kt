@@ -103,6 +103,12 @@ object BleTracker {
         DebugLog.d("ble", "tracking stopped")
     }
 
+    /** Called when the scan cannot run or fails, so the panel says why instead of staying silent. */
+    fun problem(msg: String) {
+        synchronized(lock) { note = msg }
+        if (addr != null) publish()
+    }
+
     fun setBuzz(on: Boolean) {
         buzz.value = on
         if (on) main.post(buzzLoop)

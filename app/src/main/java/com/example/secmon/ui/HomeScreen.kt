@@ -75,6 +75,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var adbOpen by remember { mutableStateOf(false) }
+    var testOpen by remember { mutableStateOf(false) }
     val lanRunning by com.example.secmon.detect.LanScanner.running.collectAsState()
     val lanProgress by com.example.secmon.detect.LanScanner.progress.collectAsState()
     LaunchedEffect(lanProgress) { if (lanRunning) output = lanProgress }
@@ -161,8 +162,11 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                         } else {
                             output = "LAN scan starting..."
                             kotlin.concurrent.thread {
-                                val r = com.example.secmon.detect.LanScanner.scan(activity, AppGraph.sessions)
-                                output = com.example.secmon.detect.LanScanner.render(r)
+                                output = try {
+                                    com.example.secmon.detect.LanScanner.render(com.example.secmon.detect.LanScanner.scan(activity, AppGraph.sessions))
+                                } catch (e: Throwable) {
+                                    "LAN scan failed: ${e.javaClass.simpleName} ${e.message ?: ""}. Run [test] to check Wi-Fi and permissions."
+                                }
                             }
                         }
                     },
@@ -177,6 +181,10 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                     onClick = { AppGraph.audit(); output = "Audit started. New findings will appear in the list." },
                     contentPadding = PaddingValues(horizontal = 6.dp)
                 ) { Text("[audit]", color = Mx.Dim, fontSize = 12.sp) }
+                TextButton(help = "home.test",
+                    onClick = { testOpen = !testOpen },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) { Text("[test]", color = if (testOpen) Mx.Phosphor else Mx.Dim, fontSize = 12.sp) }
             }
 
             val netConn = conns.firstOrNull { it.id == AppGraph.netWatch.currentId }
@@ -249,6 +257,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
             }
 
             if (adbOpen) AdbPanel(onClose = { adbOpen = false })
+            if (testOpen) SelfTestPanel(onClose = { testOpen = false })
             if (output.isNotEmpty()) {
                 Text(
                     output,

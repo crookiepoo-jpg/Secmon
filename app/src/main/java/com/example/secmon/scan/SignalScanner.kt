@@ -152,15 +152,36 @@ class SignalScanner(private val ctx: Context, private val sessions: SessionManag
             runCatching { adapter?.bluetoothLeScanner?.stopScan(old) }
             trackCb = null
         }
-        if (addr == null || adapter == null || !adapter.isEnabled) return
+        if (addr == null) return
+        if (adapter == null || !adapter.isEnabled) {
+            com.example.secmon.geo.BleTracker.problem("Bluetooth is off. Turn it on; tracking restarts by itself.")
+            return
+        }
         val canScan = if (Build.VERSION.SDK_INT >= 31) has(Manifest.permission.BLUETOOTH_SCAN)
         else has(Manifest.permission.ACCESS_FINE_LOCATION)
-        if (!canScan) return
+        if (!canScan) {
+            com.example.secmon.geo.BleTracker.problem("Bluetooth scan is not allowed. Open [test] > [grant missing].")
+            return
+        }
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val el = result.timestampNanos / 1_000_000L
                 com.example.secmon.geo.BleTracker.onResult(result.rssi, el, advInfo(result))
                 Sightings.record("BLE", addr, result.scanRecord?.deviceName ?: addr, result.rssi, false, el)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                trackCb = null
+                val why = when (errorCode) {
+                    1 -> "already started"
+                    2 -> "app registration failed (restart Bluetooth)"
+                    3 -> "internal error"
+                    4 -> "not supported"
+                    5 -> "out of hardware resources"
+                    6 -> "scanning too frequently, wait 30 s"
+                    else -> "code $errorCode"
+                }
+                com.example.secmon.geo.BleTracker.problem("Bluetooth scan failed: $why. It retries every 12 s.")
             }
         }
         trackCb = cb

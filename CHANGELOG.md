@@ -1,5 +1,15 @@
 # SecMon changelog
 
+## 0.39
+Hardening pass, no new feature areas:
+- Guard: a crash on a background thread is saved to crash.log and the app keeps running; main-thread crashes are saved first. `sec crash`, `sec crash clear`.
+- Self test: new [test] button and `sec selftest [deep]` check permissions, Location/Bluetooth/Wi-Fi switches, GPS, map, bridge, LAN, ADB ports and a real shell command, each with its fix; [grant missing] asks for every permission at once.
+- Bridge: at most 8 clients, 8 KB line limit, pause after 8 wrong tokens a minute, closes live clients on stop, reports why it could not start, errors in commands no longer drop the connection.
+- Every command is wrapped so an exception returns an error message.
+- ADB shell: a stale connection is dropped and the command retried once.
+- BLE tracker: says why when Bluetooth is off, scan permission is missing, or the scan fails; restarts the scan after 12 s of silence.
+- LAN button: scan errors are shown instead of crashing.
+
 ## 0.38
 - ADB shell: the end of a command (the library reports "Stream closed") is no longer treated as a failure, so output is kept. Commands that do not exist now print the shell error.
 

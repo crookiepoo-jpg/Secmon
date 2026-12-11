@@ -135,15 +135,15 @@ object AdbPair {
 
     fun exec(ctx: Context, cmd: String, done: ((String) -> Unit)? = null) = execOn(ctx, target.value, cmd, done)
 
-    /** Runs one shell command on this phone (t == null) or any other device with ADB reachable. Capped at 64 KB and 25 s. */
+    /** Runs one shell command on this phone (t == null) or any other device with ADB reachable. Capped at 64 KB and 25 s.
+     *  A stale connection is dropped and the command is retried once on a fresh one. */
     fun execOn(ctx: Context, t: Target?, cmd: String, done: ((String) -> Unit)? = null) {
         if (!shellBusy.compareAndSet(false, true)) { done?.invoke("busy: another command is running"); return }
         val app = ctx.applicationContext
         Thread {
             val where = t?.toString() ?: "this phone"
-            var res: String
-            try {
-                shellOut.value = "[$where] $ $cmd\n..."
+            shellOut.value = "[$where] $ $cmd\n..."
+            fun attempt(): String {
                 val local = manager(app)
                 val m = if (t == null) local else synchronized(remote) { remote.getOrPut(t.host) { Mgr(app) } }
                 var ok = runCatching { m.isConnected }.getOrDefault(false)
@@ -152,12 +152,7 @@ object AdbPair {
                     val port: Int
                     if (t == null) {
                         val c = AdbHelper.connect.value
-                        if (c == null) {
-                            res = "Wireless debugging is off or not found. Turn it on in Developer options."
-                            shellOut.value = res
-                            done?.invoke(res)
-                            return@Thread
-                        }
+                            ?: return "Wireless debugging is off or not found. Turn it on in Developer options."
                         host = c.host
                         port = c.port
                     } else {
@@ -168,37 +163,56 @@ object AdbPair {
                     ok = m.connect(host, port)
                 }
                 if (!ok) {
-                    res = if (t == null) "Not connected. Pair first: [open dev settings] > Pair device with pairing code, then [pair now]."
+                    return if (t == null) "Not connected. Pair first: [open dev settings] > Pair device with pairing code, then [pair now]."
                     else "Could not connect to $t. On that device turn on USB/Network/Wireless debugging, accept Allow USB debugging (tick Always allow), or pair it first if it uses Wireless debugging."
-                } else {
-                    val st = m.openStream("shell:$cmd")
-                    var finished = false
-                    Thread {
-                        Thread.sleep(25_000)
-                        if (!finished) runCatching { st.close() }
-                    }.also { it.isDaemon = true }.start()
-                    val sb = StringBuilder()
-                    try {
-                        st.openInputStream().use { i ->
-                            val buf = ByteArray(4096)
-                            try {
-                                while (true) {
-                                    val n = i.read(buf)
-                                    if (n < 0) break
-                                    sb.append(String(buf, 0, n))
-                                    if (sb.length > 65_536) { sb.append("\n[output truncated at 64 KB]"); break }
-                                }
-                            } catch (e: java.io.IOException) {
-                                // The library reports "Stream closed" when the command ends. Keep what was read.
+                }
+                val st = m.openStream("shell:$cmd")
+                var finished = false
+                Thread {
+                    Thread.sleep(25_000)
+                    if (!finished) runCatching { st.close() }
+                }.also { it.isDaemon = true }.start()
+                val sb = StringBuilder()
+                try {
+                    st.openInputStream().use { i ->
+                        val buf = ByteArray(4096)
+                        try {
+                            while (true) {
+                                val n = i.read(buf)
+                                if (n < 0) break
+                                sb.append(String(buf, 0, n))
+                                if (sb.length > 65_536) { sb.append("\n[output truncated at 64 KB]"); break }
                             }
+                        } catch (e: java.io.IOException) {
+                            // The library reports "Stream closed" when the command ends. Keep what was read.
                         }
-                    } finally {
-                        finished = true
-                        runCatching { st.close() }
                     }
-                    res = sb.toString().trimEnd().ifEmpty { "(no output)" }
+                } finally {
+                    finished = true
+                    runCatching { st.close() }
+                }
+                return sb.toString().trimEnd().ifEmpty { "(no output)" }
+            }
+            fun drop() {
+                if (t == null) mgr = null else synchronized(remote) { remote.remove(t.host) }
+            }
+            fun stale(e: Throwable): Boolean {
+                val m = (e.message ?: "").lowercase()
+                return e is java.io.IOException || e is java.net.SocketException || "closed" in m || "reset" in m || "broken" in m || "not connected" in m
+            }
+            var res: String
+            try {
+                res = try {
+                    attempt()
+                } catch (e: Throwable) {
+                    if (stale(e)) {
+                        DebugLog.d("adb", "stale connection (${e.javaClass.simpleName}), retrying once")
+                        drop()
+                        attempt()
+                    } else throw e
                 }
             } catch (e: Throwable) {
+                Guard.record("adb-exec", e)
                 res = "Failed: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
             } finally {
                 shellBusy.value = false
