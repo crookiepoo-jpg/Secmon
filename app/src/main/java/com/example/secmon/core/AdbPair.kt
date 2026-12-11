@@ -113,6 +113,65 @@ object AdbPair {
         }.also { it.isDaemon = true }.start()
     }
 
+    val shellOut = MutableStateFlow("")
+    val shellBusy = MutableStateFlow(false)
+
+    /** Runs one shell command on this phone through the paired ADB connection. Output is capped at 64 KB and 25 s. */
+    fun exec(ctx: Context, cmd: String, done: ((String) -> Unit)? = null) {
+        if (!shellBusy.compareAndSet(false, true)) { done?.invoke("busy: another command is running"); return }
+        val app = ctx.applicationContext
+        Thread {
+            var res: String
+            try {
+                shellOut.value = "$ $cmd\n..."
+                val m = manager(app)
+                var ok = runCatching { m.isConnected }.getOrDefault(false)
+                if (!ok) {
+                    val c = AdbHelper.connect.value
+                    if (c == null) {
+                        res = "Wireless debugging is off or not found. Turn it on in Developer options."
+                        shellOut.value = res
+                        done?.invoke(res)
+                        return@Thread
+                    }
+                    ok = m.connect(c.host, c.port)
+                }
+                if (!ok) {
+                    res = "Not connected. Pair first: [open dev settings] > Pair device with pairing code, then [pair now]."
+                } else {
+                    val st = m.openStream("shell:$cmd")
+                    var finished = false
+                    Thread {
+                        Thread.sleep(25_000)
+                        if (!finished) runCatching { st.close() }
+                    }.also { it.isDaemon = true }.start()
+                    val sb = StringBuilder()
+                    try {
+                        st.openInputStream().use { i ->
+                            val buf = ByteArray(4096)
+                            while (true) {
+                                val n = i.read(buf)
+                                if (n < 0) break
+                                sb.append(String(buf, 0, n))
+                                if (sb.length > 65_536) { sb.append("\n[output truncated at 64 KB]"); break }
+                            }
+                        }
+                    } finally {
+                        finished = true
+                        runCatching { st.close() }
+                    }
+                    res = sb.toString().trimEnd().ifEmpty { "(no output)" }
+                }
+            } catch (e: Throwable) {
+                res = "Failed: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+            } finally {
+                shellBusy.value = false
+            }
+            shellOut.value = "$ $cmd\n$res"
+            done?.invoke(res)
+        }.also { it.isDaemon = true }.start()
+    }
+
     /** Back to USB-only ADB: closes port 5555 again. */
     fun closeTcp(ctx: Context) {
         if (!busy.compareAndSet(false, true)) return

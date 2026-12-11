@@ -29,6 +29,21 @@ class AdbInfoCmd : Command {
     )
 }
 
+/** `sec adb run <command>` runs one ADB shell command through the app's paired connection and prints the output. */
+class AdbRunCmd(private val ctx: Context) : Command {
+    override val name = "adb run"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val cmd = a.positional.joinToString(" ").trim()
+        if (cmd.isEmpty()) return CommandResult("Usage: adb run <shell command>   e.g. adb run pm list packages -3")
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var out = ""
+        com.example.secmon.core.AdbPair.exec(ctx, cmd) { out = it; latch.countDown() }
+        if (!latch.await(30, java.util.concurrent.TimeUnit.SECONDS)) return CommandResult("Timed out after 30 s")
+        return CommandResult(out)
+    }
+}
+
 /** `sec adb pair <code>` pairs this app with the open Wireless debugging pairing dialog, then opens TCP 5555. */
 class AdbPairCmd(private val ctx: Context) : Command {
     override val name = "adb pair"

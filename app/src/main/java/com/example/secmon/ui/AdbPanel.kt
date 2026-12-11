@@ -50,6 +50,9 @@ fun AdbPanel(onClose: () -> Unit) {
     val pairMsg by AdbPair.status.collectAsState()
     val pairing by AdbPair.busy.collectAsState()
     var code by remember { mutableStateOf("") }
+    val shell by AdbPair.shellOut.collectAsState()
+    val shellBusy by AdbPair.shellBusy.collectAsState()
+    var cmd by remember { mutableStateOf("") }
     val notifPerm = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { }
@@ -83,7 +86,7 @@ fun AdbPanel(onClose: () -> Unit) {
     val btn = PaddingValues(horizontal = 6.dp)
 
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 360.dp).background(Mx.Panel.copy(alpha = 0.95f))
+        Modifier.fillMaxWidth().heightIn(max = 520.dp).background(Mx.Panel.copy(alpha = 0.95f))
             .border(1.dp, Mx.Line).verticalScroll(rememberScrollState()).padding(8.dp)
     ) {
         Text("> ADB HOOKUP_", color = Mx.Phosphor, fontSize = 14.sp)
@@ -137,6 +140,48 @@ fun AdbPanel(onClose: () -> Unit) {
             }
         }
         if (pairMsg.isNotEmpty()) Text(pairMsg, color = if (pairing) Mx.Amber else Mx.Phosphor, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
+        Text("ADB shell", color = Mx.Phosphor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            val quick = listOf(
+                "[apps]" to "pm list packages -3 -i",
+                "[sockets]" to "cat /proc/net/tcp6",
+                "[access]" to "settings get secure enabled_accessibility_services",
+                "[patch]" to "getprop ro.build.version.security_patch",
+                "[who]" to "id"
+            )
+            for ((label, c) in quick) {
+                TextButton(help = "adb.run", onClick = { cmd = c; AdbPair.exec(ctx, c) }, contentPadding = btn) {
+                    Text(label, color = Mx.Phosphor, fontSize = 12.sp)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = cmd,
+                onValueChange = { cmd = it },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("shell command", color = Mx.Dim, fontSize = 12.sp) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Mx.Phosphor, unfocusedTextColor = Mx.Phosphor,
+                    focusedBorderColor = Mx.Phosphor, unfocusedBorderColor = Mx.Line, cursorColor = Mx.Phosphor
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (cmd.isNotBlank()) AdbPair.exec(ctx, cmd.trim()) }),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+            )
+            TextButton(help = "adb.run", onClick = { if (cmd.isNotBlank()) AdbPair.exec(ctx, cmd.trim()) }, contentPadding = btn) {
+                Text(if (shellBusy) "[...]" else "[run]", color = Mx.Phosphor, fontSize = 13.sp)
+            }
+        }
+        if (shell.isNotEmpty()) {
+            Text(
+                shell, color = Mx.Phosphor, fontSize = 10.sp,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).background(Mx.Panel).verticalScroll(rememberScrollState()).padding(4.dp)
+            )
+            TextButton(help = "adb.run", onClick = { copy("adb output", shell) }, contentPadding = btn) {
+                Text("[copy output]", color = Mx.Dim, fontSize = 11.sp)
+            }
+        }
         if (ask.isNotEmpty()) Text(ask, color = if (asking) Mx.Amber else Mx.Dim, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
         if (pending.isNotEmpty()) {
             TextButton(help = "adb.approve", onClick = {
