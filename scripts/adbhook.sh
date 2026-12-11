@@ -8,8 +8,9 @@ pair=$(echo "$info" | sed -n 's/^pair=//p' | head -1)
 conn=$(echo "$info" | sed -n 's/^connect=//p' | head -1)
 pkill adb 2>/dev/null; sleep 1; adb start-server >/dev/null 2>&1
 # Fast path: if SecMon already opened classic ADB (after [pair now]), no pairing is needed here.
-if adb connect 127.0.0.1:5555 2>&1 | grep -q "connected to"; then
-  echo "Connected through 127.0.0.1:5555"
+H="${conn%%:*}"; [ -n "$H" ] || H=127.0.0.1
+if adb connect "$H:5555" 2>&1 | grep -q "connected to"; then
+  echo "Connected through $H:5555"
   adb devices
   if adb devices | grep -q unauthorized; then
     echo "Approve the dialog on the phone (tick Always allow); waiting up to 60 s..."

@@ -1,5 +1,9 @@
 # SecMon changelog
 
+## 0.33
+- scripts/adbaudit.sh: no-root security audit over ADB (patch level, verified boot, SELinux, proxy, accessibility/notification access, overlay and install rights, sideloaded apps, listening sockets, VPN) saved with a SHA-256.
+- adbhook.sh uses the Wi-Fi address for port 5555 (avoids the emulator-5554 duplicate).
+
 ## 0.32
 - Fix pairing: the ADB key is read as a plain RSA key (Conscrypt returns a non-CRT key object).
 
