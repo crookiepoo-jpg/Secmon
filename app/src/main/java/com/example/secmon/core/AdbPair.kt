@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.math.BigInteger
+import java.net.InetSocketAddress
 import java.security.KeyFactory
 import java.security.PrivateKey
 import java.security.PublicKey
@@ -116,28 +117,59 @@ object AdbPair {
     val shellOut = MutableStateFlow("")
     val shellBusy = MutableStateFlow(false)
 
-    /** Runs one shell command on this phone through the paired ADB connection. Output is capped at 64 KB and 25 s. */
-    fun exec(ctx: Context, cmd: String, done: ((String) -> Unit)? = null) {
+    /** Where the shell runs. Null means this phone. Port defaults to 5555 for other devices. */
+    data class Target(val host: String, val port: Int = 5555) { override fun toString() = "$host:$port" }
+    val target = MutableStateFlow<Target?>(null)
+    val found = MutableStateFlow<List<String>>(emptyList())
+    val scanning = MutableStateFlow(false)
+    val btAddr = MutableStateFlow<String?>(null)
+    private val remote = HashMap<String, Mgr>()
+
+    /** "192.168.4.50", "192.168.4.50:5555" or blank (this phone). */
+    fun parseTarget(s: String): Target? {
+        val t = s.trim()
+        if (t.isEmpty()) return null
+        val i = t.lastIndexOf(':')
+        return if (i > 0 && t.substring(i + 1).all { it.isDigit() } && i < t.length - 1) Target(t.substring(0, i), t.substring(i + 1).toInt()) else Target(t)
+    }
+
+    fun exec(ctx: Context, cmd: String, done: ((String) -> Unit)? = null) = execOn(ctx, target.value, cmd, done)
+
+    /** Runs one shell command on this phone (t == null) or any other device with ADB reachable. Capped at 64 KB and 25 s. */
+    fun execOn(ctx: Context, t: Target?, cmd: String, done: ((String) -> Unit)? = null) {
         if (!shellBusy.compareAndSet(false, true)) { done?.invoke("busy: another command is running"); return }
         val app = ctx.applicationContext
         Thread {
+            val where = t?.toString() ?: "this phone"
             var res: String
             try {
-                shellOut.value = "$ $cmd\n..."
-                val m = manager(app)
+                shellOut.value = "[$where] $ $cmd\n..."
+                val local = manager(app)
+                val m = if (t == null) local else synchronized(remote) { remote.getOrPut(t.host) { Mgr(app) } }
                 var ok = runCatching { m.isConnected }.getOrDefault(false)
                 if (!ok) {
-                    val c = AdbHelper.connect.value
-                    if (c == null) {
-                        res = "Wireless debugging is off or not found. Turn it on in Developer options."
-                        shellOut.value = res
-                        done?.invoke(res)
-                        return@Thread
+                    val host: String
+                    val port: Int
+                    if (t == null) {
+                        val c = AdbHelper.connect.value
+                        if (c == null) {
+                            res = "Wireless debugging is off or not found. Turn it on in Developer options."
+                            shellOut.value = res
+                            done?.invoke(res)
+                            return@Thread
+                        }
+                        host = c.host
+                        port = c.port
+                    } else {
+                        host = t.host
+                        port = t.port
+                        shellOut.value = "[$where] waiting for the approve dialog on that device (up to a minute)..."
                     }
-                    ok = m.connect(c.host, c.port)
+                    ok = m.connect(host, port)
                 }
                 if (!ok) {
-                    res = "Not connected. Pair first: [open dev settings] > Pair device with pairing code, then [pair now]."
+                    res = if (t == null) "Not connected. Pair first: [open dev settings] > Pair device with pairing code, then [pair now]."
+                    else "Could not connect to $t. On that device turn on USB/Network/Wireless debugging, accept Allow USB debugging (tick Always allow), or pair it first if it uses Wireless debugging."
                 } else {
                     val st = m.openStream("shell:$cmd")
                     var finished = false
@@ -167,9 +199,89 @@ object AdbPair {
             } finally {
                 shellBusy.value = false
             }
-            shellOut.value = "$ $cmd\n$res"
+            shellOut.value = "[$where] $ $cmd\n$res"
             done?.invoke(res)
         }.also { it.isDaemon = true }.start()
+    }
+
+    /** Pairs with another device's Wireless debugging pairing port, using its code. */
+    fun pairRemote(ctx: Context, host: String, port: Int, code: String) {
+        if (!busy.compareAndSet(false, true)) return
+        val app = ctx.applicationContext
+        Thread {
+            try {
+                manager(app)
+                val m = synchronized(remote) { remote.getOrPut(host) { Mgr(app) } }
+                status.value = if (m.pair(host, port, code.trim())) "Paired with $host. Now set its connect address as the target and run a command."
+                else "Pairing with $host:$port refused. Check the code and that its pairing dialog is open."
+            } catch (e: Throwable) {
+                status.value = "Pairing failed: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()
+            } finally {
+                busy.value = false
+            }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    /** Looks for devices with classic ADB (TCP 5555) open on this Wi-Fi network's /24. Results go to [found]. */
+    fun sweep(ctx: Context, done: (() -> Unit)? = null) {
+        if (!scanning.compareAndSet(false, true)) return
+        val app = ctx.applicationContext
+        Thread {
+            val hits = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            try {
+                val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+                var net: android.net.Network? = null
+                for (n in cm.allNetworks) {
+                    val c = cm.getNetworkCapabilities(n) ?: continue
+                    if (c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) net = n
+                }
+                val me = cm.getLinkProperties(net)?.linkAddresses?.map { it.address }?.firstOrNull { it is java.net.Inet4Address }?.hostAddress
+                if (net == null || me == null) {
+                    found.value = emptyList()
+                } else {
+                    val wn: android.net.Network = net
+                    val base = me.substringBeforeLast('.')
+                    val pool = java.util.concurrent.Executors.newFixedThreadPool(48)
+                    for (i in 1..254) {
+                        val ip = "$base.$i"
+                        if (ip == me) continue
+                        pool.execute {
+                            try {
+                                wn.socketFactory.createSocket().use { s ->
+                                    s.connect(InetSocketAddress(ip, 5555), 450)
+                                    hits.add("$ip:5555")
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    pool.shutdown()
+                    pool.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS)
+                    val extra = AdbHelper.seen.value.filter { it.host != me }.map { "${it.host}:${it.port}" }
+                    found.value = (hits.toList() + extra).distinct().sorted()
+                }
+            } catch (e: Throwable) {
+                DebugLog.d("adb", "sweep failed ${e.message}")
+            } finally {
+                scanning.value = false
+                done?.invoke()
+            }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    private val MAC = Regex("([0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5})")
+
+    /** Collects what helps find a device in the room: model, Bluetooth address, Wi-Fi address and the signal it sees. */
+    fun locate(ctx: Context, t: Target?, done: ((String) -> Unit)? = null) {
+        btAddr.value = null
+        val cmd = "echo '--model'; getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; " +
+            "echo '--bluetooth'; settings get secure bluetooth_address; dumpsys bluetooth_manager 2>/dev/null | grep -i -m3 'address'; " +
+            "echo '--wifi'; cat /sys/class/net/wlan0/address 2>/dev/null; ip -o -4 addr show wlan0 2>/dev/null; dumpsys wifi 2>/dev/null | grep -i -m2 -E 'RSSI|BSSID'"
+        execOn(ctx, t, cmd) { out ->
+            val bt = out.substringAfter("--bluetooth", "").substringBefore("--wifi")
+            btAddr.value = MAC.find(bt)?.value?.uppercase()
+            done?.invoke(out)
+        }
     }
 
     /** Back to USB-only ADB: closes port 5555 again. */

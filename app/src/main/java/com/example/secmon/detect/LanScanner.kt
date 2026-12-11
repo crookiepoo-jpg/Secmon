@@ -65,7 +65,7 @@ object LanScanner {
     private enum class R { OPEN, REFUSED, NONE }
 
     private val QUICK = intArrayOf(1, 443, 80, 22, 445, 53, 62078)
-    private val DEEP = intArrayOf(139, 23, 554, 5555, 8008, 8009, 8080, 9100, 631, 7547, 3389, 5900, 32400)
+    private val DEEP = intArrayOf(139, 23, 554, 5555, 8060, 6466, 6467, 8008, 8009, 8080, 9100, 631, 7547, 3389, 5900, 32400)
     private val MDNS_TYPES = listOf(
         "_services._dns-sd._udp", "_http._tcp", "_ipp._tcp", "_airplay._tcp", "_raop._tcp", "_googlecast._tcp",
         "_hap._tcp", "_smb._tcp", "_workstation._tcp", "_spotify-connect._tcp", "_printer._tcp"
@@ -276,6 +276,8 @@ object LanScanner {
             d.gateway -> "router / gateway"
             9100 in p || 631 in p || "ipp" in sv || "printer" in sv -> "printer"
             554 in p -> "camera or recorder (RTSP)"
+            8060 in p -> "Roku or Roku TV"
+            6466 in p || 6467 in p || "androidtvremote" in sv -> "Android TV / Google TV"
             8008 in p || 8009 in p || "googlecast" in sv -> "Chromecast / Google TV"
             62078 in p -> "Apple iPhone or iPad"
             "airplay" in sv || "raop" in sv -> "Apple TV / AirPlay device"

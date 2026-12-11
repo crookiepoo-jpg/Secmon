@@ -29,18 +29,49 @@ class AdbInfoCmd : Command {
     )
 }
 
-/** `sec adb run <command>` runs one ADB shell command through the app's paired connection and prints the output. */
+/** `sec adb run [@host[:port]] <command>` runs one ADB shell command on this phone or another device. */
 class AdbRunCmd(private val ctx: Context) : Command {
     override val name = "adb run"
     override val tier = Tier.NORMAL
     override fun run(a: Args): CommandResult {
-        val cmd = a.positional.joinToString(" ").trim()
-        if (cmd.isEmpty()) return CommandResult("Usage: adb run <shell command>   e.g. adb run pm list packages -3")
+        val parts = a.positional.toMutableList()
+        var t: com.example.secmon.core.AdbPair.Target? = null
+        if (parts.isNotEmpty() && parts[0].startsWith("@")) t = com.example.secmon.core.AdbPair.parseTarget(parts.removeAt(0).drop(1))
+        val cmd = parts.joinToString(" ").trim()
+        if (cmd.isEmpty()) return CommandResult("Usage: adb run [@host[:port]] <shell command>   e.g. adb run @192.168.4.50 getprop ro.product.model")
         val latch = java.util.concurrent.CountDownLatch(1)
         var out = ""
-        com.example.secmon.core.AdbPair.exec(ctx, cmd) { out = it; latch.countDown() }
-        if (!latch.await(30, java.util.concurrent.TimeUnit.SECONDS)) return CommandResult("Timed out after 30 s")
+        com.example.secmon.core.AdbPair.execOn(ctx, t, cmd) { out = it; latch.countDown() }
+        if (!latch.await(75, java.util.concurrent.TimeUnit.SECONDS)) return CommandResult("Timed out after 75 s")
         return CommandResult(out)
+    }
+}
+
+/** `sec adb scan` lists devices on this Wi-Fi with classic ADB open (TCP 5555) and Wireless debugging services. */
+class AdbScanCmd(private val ctx: Context) : Command {
+    override val name = "adb scan"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        com.example.secmon.core.AdbPair.sweep(ctx) { latch.countDown() }
+        latch.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        val l = com.example.secmon.core.AdbPair.found.value
+        return CommandResult(if (l.isEmpty()) "No devices with ADB open found." else l.joinToString("\n"))
+    }
+}
+
+/** `sec adb locate [@host]` prints model, Bluetooth and Wi-Fi addresses and signal of a device, to find it in the room. */
+class AdbLocateCmd(private val ctx: Context) : Command {
+    override val name = "adb locate"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val t = a.positional.firstOrNull()?.let { if (it.startsWith("@")) com.example.secmon.core.AdbPair.parseTarget(it.drop(1)) else null }
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var out = ""
+        com.example.secmon.core.AdbPair.locate(ctx, t) { out = it; latch.countDown() }
+        if (!latch.await(75, java.util.concurrent.TimeUnit.SECONDS)) return CommandResult("Timed out after 75 s")
+        val bt = com.example.secmon.core.AdbPair.btAddr.value
+        return CommandResult(out + if (bt != null) "\n\nTrack it by Bluetooth: ble track $bt" else "\n\nNo Bluetooth address found.")
     }
 }
 

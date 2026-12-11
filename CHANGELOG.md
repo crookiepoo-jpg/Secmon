@@ -1,5 +1,15 @@
 # SecMon changelog
 
+## 0.37
+- ADB shell works on any device: set a target ip[:port] (blank = this phone), `[find devices]` sweeps the Wi-Fi for open ADB, `adb run @host cmd`, `adb scan`.
+- Remote devices can be paired too (pairRemote), and each target keeps its own connection and key trust.
+- Locate: `[locate]` / `adb locate @host` reads model, Bluetooth and Wi-Fi address and signal; `[track <address>]` hands it to the BLE tracker. `[notify it]` and `[volume blip]` make a device show itself.
+- LAN scan names Roku and Android TV devices.
+
+## 0.36
+- Intruder screen: full-screen skull and crossbones warning over the lock screen (AlertActivity), with vibration, the source address and [lock down 5555].
+- scripts/adbshield.sh start|test|allow|log: watches adbd ports over your ADB link and raises the screen for any address that is not you. Alerts are logged.
+
 ## 0.35
 - scripts/adbbaseline.sh: create, check, approve and status for an approved/normal baseline (apps, permissions, powers, accessibility and admins, settings, listening sockets, platform), tamper-checked and hashed.
 

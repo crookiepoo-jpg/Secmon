@@ -53,6 +53,11 @@ fun AdbPanel(onClose: () -> Unit) {
     val shell by AdbPair.shellOut.collectAsState()
     val shellBusy by AdbPair.shellBusy.collectAsState()
     var cmd by remember { mutableStateOf("") }
+    val tgt by AdbPair.target.collectAsState()
+    var tgtText by remember { mutableStateOf("") }
+    val foundList by AdbPair.found.collectAsState()
+    val sweeping by AdbPair.scanning.collectAsState()
+    val btAddr by AdbPair.btAddr.collectAsState()
     val notifPerm = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { }
@@ -140,7 +145,30 @@ fun AdbPanel(onClose: () -> Unit) {
             }
         }
         if (pairMsg.isNotEmpty()) Text(pairMsg, color = if (pairing) Mx.Amber else Mx.Phosphor, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
-        Text("ADB shell", color = Mx.Phosphor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Text("ADB shell: " + (tgt?.toString() ?: "this phone"), color = Mx.Phosphor, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = tgtText,
+                onValueChange = { tgtText = it.trim(); AdbPair.target.value = AdbPair.parseTarget(tgtText) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("target ip[:port] (blank = this phone)", color = Mx.Dim, fontSize = 12.sp) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Mx.Phosphor, unfocusedTextColor = Mx.Phosphor,
+                    focusedBorderColor = Mx.Phosphor, unfocusedBorderColor = Mx.Line, cursorColor = Mx.Phosphor
+                )
+            )
+            TextButton(help = "adb.find", onClick = { AdbPair.sweep(ctx) }, contentPadding = btn) {
+                Text(if (sweeping) "[scanning]" else "[find devices]", color = Mx.Phosphor, fontSize = 12.sp)
+            }
+        }
+        if (foundList.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                for (f in foundList) TextButton(help = "adb.find", onClick = { tgtText = f; AdbPair.target.value = AdbPair.parseTarget(f) }, contentPadding = btn) {
+                    Text("[$f]", color = Mx.Amber, fontSize = 12.sp)
+                }
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             val quick = listOf(
                 "[apps]" to "pm list packages -3 -i",
@@ -154,6 +182,20 @@ fun AdbPanel(onClose: () -> Unit) {
                     Text(label, color = Mx.Phosphor, fontSize = 12.sp)
                 }
             }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton(help = "adb.locate", onClick = { AdbPair.locate(ctx, tgt) }, contentPadding = btn) { Text("[locate]", color = Mx.Phosphor, fontSize = 12.sp) }
+            TextButton(help = "adb.ping", onClick = {
+                cmd = "cmd notification post -S bigtext -t SecMon secmon 'Found me'"; AdbPair.exec(ctx, cmd)
+            }, contentPadding = btn) { Text("[notify it]", color = Mx.Phosphor, fontSize = 12.sp) }
+            TextButton(help = "adb.ping", onClick = {
+                cmd = "input keyevent KEYCODE_VOLUME_UP KEYCODE_VOLUME_DOWN"; AdbPair.exec(ctx, cmd)
+            }, contentPadding = btn) { Text("[volume blip]", color = Mx.Phosphor, fontSize = 12.sp) }
+            val bt = btAddr
+            if (bt != null) TextButton(help = "adb.trackbt", onClick = {
+                com.example.secmon.geo.BleTracker.start(ctx, bt, bt, null, null)
+                note = "Tracking $bt. Open [map] to follow it."
+            }, contentPadding = btn) { Text("[track $bt]", color = Mx.Amber, fontSize = 12.sp) }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             OutlinedTextField(

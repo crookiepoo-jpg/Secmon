@@ -18,6 +18,8 @@ object AdbHelper {
     val pairing = MutableStateFlow<Hit?>(null)
     val connect = MutableStateFlow<Hit?>(null)
     val active = MutableStateFlow(false)
+    /** Every Wireless debugging connect service seen on the network (this phone and others). */
+    val seen = MutableStateFlow<List<Hit>>(emptyList())
 
     private const val T_PAIR = "_adb-tls-pairing._tcp"
     private const val T_CONN = "_adb-tls-connect._tcp"
@@ -31,7 +33,7 @@ object AdbHelper {
         nsd = m
         active.value = true
         listeners.add(watch(m, T_PAIR, pairing))
-        listeners.add(watch(m, T_CONN, connect))
+        listeners.add(watch(m, T_CONN, connect, true))
         DebugLog.d("adb", "looking for wireless debugging services")
     }
 
@@ -43,7 +45,7 @@ object AdbHelper {
     }
 
     @Suppress("DEPRECATION")
-    private fun watch(m: NsdManager, type: String, out: MutableStateFlow<Hit?>): NsdManager.DiscoveryListener {
+    private fun watch(m: NsdManager, type: String, out: MutableStateFlow<Hit?>, all: Boolean = false): NsdManager.DiscoveryListener {
         fun resolve(s: NsdServiceInfo, tries: Int) {
             m.resolveService(s, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(info: NsdServiceInfo, code: Int) {
@@ -53,6 +55,7 @@ object AdbHelper {
                 override fun onServiceResolved(info: NsdServiceInfo) {
                     val h = info.host?.hostAddress ?: return
                     out.value = Hit(h, info.port, info.serviceName)
+                    if (all) seen.value = (seen.value.filter { it.name != info.serviceName } + Hit(h, info.port, info.serviceName))
                     DebugLog.d("adb", "$type at $h:${info.port}")
                 }
             })
@@ -62,6 +65,7 @@ object AdbHelper {
             override fun onServiceFound(s: NsdServiceInfo) = resolve(s, 0)
             override fun onServiceLost(s: NsdServiceInfo) {
                 if (out.value?.name == s.serviceName) out.value = null
+                if (all) seen.value = seen.value.filter { it.name != s.serviceName }
             }
 
             override fun onDiscoveryStopped(serviceType: String) {}
