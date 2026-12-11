@@ -1,5 +1,8 @@
 # SecMon changelog
 
+## 0.38
+- ADB shell: the end of a command (the library reports "Stream closed") is no longer treated as a failure, so output is kept. Commands that do not exist now print the shell error.
+
 ## 0.37
 - ADB shell works on any device: set a target ip[:port] (blank = this phone), `[find devices]` sweeps the Wi-Fi for open ADB, `adb run @host cmd`, `adb scan`.
 - Remote devices can be paired too (pairRemote), and each target keeps its own connection and key trust.

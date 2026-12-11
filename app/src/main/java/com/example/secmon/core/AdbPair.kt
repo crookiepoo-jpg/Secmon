@@ -181,11 +181,15 @@ object AdbPair {
                     try {
                         st.openInputStream().use { i ->
                             val buf = ByteArray(4096)
-                            while (true) {
-                                val n = i.read(buf)
-                                if (n < 0) break
-                                sb.append(String(buf, 0, n))
-                                if (sb.length > 65_536) { sb.append("\n[output truncated at 64 KB]"); break }
+                            try {
+                                while (true) {
+                                    val n = i.read(buf)
+                                    if (n < 0) break
+                                    sb.append(String(buf, 0, n))
+                                    if (sb.length > 65_536) { sb.append("\n[output truncated at 64 KB]"); break }
+                                }
+                            } catch (e: java.io.IOException) {
+                                // The library reports "Stream closed" when the command ends. Keep what was read.
                             }
                         }
                     } finally {
