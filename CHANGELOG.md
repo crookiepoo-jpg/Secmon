@@ -1,6 +1,7 @@
 # SecMon changelog
 
 ## 0.41
+- scripts/adbperf.sh: measure (cold start, frames, memory, CPU, battery, crashes), tune (compile ahead of time, Doze exemption, background allow, active standby bucket), undo, before/after report, crashes, heavy. Saves to ~/adb-perf/ with SHA-256.
 Whole-app look revamp, modern pro dark:
 - New theme: graphite surfaces, one mint accent, status colours, sans-serif text (monospace kept for command output and logs). Matrix rain is off.
 - Home tab: security score ring (0-100) with the reasons it lost points, live threat count, network card, quick actions, recent activity.
