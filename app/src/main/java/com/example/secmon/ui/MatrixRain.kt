@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 /** Faint falling hex digits behind the UI. Kept dim so text on top stays readable. */
 @Composable
 fun MatrixRain(modifier: Modifier = Modifier) {
+    if (!Mx.rain) return
     val glyphs = remember { "0123456789ABCDEF" }
     val paint = remember {
         android.graphics.Paint().apply {

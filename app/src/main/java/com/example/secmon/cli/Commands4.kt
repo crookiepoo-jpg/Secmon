@@ -200,7 +200,15 @@ class SelfTestCmd(private val ctx: Context) : Command {
     override val name = "selftest"
     override val tier = Tier.NORMAL
     override fun run(a: Args): CommandResult {
-        val deep = a.positional.firstOrNull() == "deep"
+        val first = a.positional.firstOrNull()
+        if (first == "dive") {
+            val q = a.positional.drop(1).joinToString(" ").lowercase().trim()
+            val all = com.example.secmon.core.SelfTest.run(ctx, false)
+            if (q.isEmpty()) return CommandResult("Usage: selftest dive <part of a name>, for example: selftest dive bluetooth\n" + all.joinToString("\n") { "  ${it.area}/${it.name}" })
+            val hit = all.firstOrNull { "${it.area}/${it.name}".lowercase().contains(q) } ?: return CommandResult("No check matches '$q'")
+            return CommandResult("[${hit.s.name}] ${hit.area}/${hit.name}\n\n" + com.example.secmon.core.SelfTest.dive(ctx, hit))
+        }
+        val deep = first == "deep"
         return CommandResult(com.example.secmon.core.SelfTest.render(com.example.secmon.core.SelfTest.run(ctx, deep)))
     }
 }

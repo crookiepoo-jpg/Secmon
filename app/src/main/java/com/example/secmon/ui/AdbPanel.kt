@@ -217,7 +217,7 @@ fun AdbPanel(onClose: () -> Unit) {
         }
         if (shell.isNotEmpty()) {
             Text(
-                shell, color = Mx.Phosphor, fontSize = 10.sp,
+                shell, color = Mx.Phosphor, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).background(Mx.Panel).verticalScroll(rememberScrollState()).padding(4.dp)
             )
             TextButton(help = "adb.run", onClick = { copy("adb output", shell) }, contentPadding = btn) {

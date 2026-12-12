@@ -1,5 +1,16 @@
 # SecMon changelog
 
+## 0.41
+Whole-app look revamp, modern pro dark:
+- New theme: graphite surfaces, one mint accent, status colours, sans-serif text (monospace kept for command output and logs). Matrix rain is off.
+- Home tab: security score ring (0-100) with the reasons it lost points, live threat count, network card, quick actions, recent activity.
+- Radar tab: animated radar of LAN devices (by reply time) and Wi-Fi/Bluetooth (by signal). Tap a dot for details; Track starts the BLE tracker.
+- Timeline tab: all connections by day, filters, approve/end/block, and Export evidence (hash-chained text file plus SHA-256, also copied).
+- Bottom navigation (Home, Radar, Map, Timeline, Console). The old control panel is the Console tab. ADB and Self test open as sheets from Home.
+
+## 0.40
+- Self test deep dive: tap any finding for why it matters, live readings taken now, numbered fix steps and the CLI equivalent. `sec selftest dive <name>` prints the same.
+
 ## 0.39
 Hardening pass, no new feature areas:
 - Guard: a crash on a background thread is saved to crash.log and the app keeps running; main-thread crashes are saved first. `sec crash`, `sec crash clear`.

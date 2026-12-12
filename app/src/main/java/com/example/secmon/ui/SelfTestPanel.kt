@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +39,8 @@ fun SelfTestPanel(onClose: () -> Unit) {
     val ctx = LocalContext.current
     var rows by remember { mutableStateOf<List<SelfTest.Check>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var openRow by remember { mutableStateOf(-1) }
+    var dives by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val btn = PaddingValues(horizontal = 6.dp)
 
     fun run(deep: Boolean) {
@@ -62,16 +65,35 @@ fun SelfTestPanel(onClose: () -> Unit) {
             color = if (fails > 0) Color(0xFFFF4D3D) else if (warns > 0) Mx.Amber else Mx.Phosphor, fontSize = 12.sp
         )
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            for (c in rows) {
+            if (rows.isNotEmpty()) Text("Tap any line for the deep dive.", color = Mx.Dim, fontSize = 10.sp)
+            for ((idx, c) in rows.withIndex()) {
                 val col = when (c.s) {
                     SelfTest.S.OK -> Mx.Phosphor
                     SelfTest.S.WARN -> Mx.Amber
                     SelfTest.S.FAIL -> Color(0xFFFF4D3D)
                     SelfTest.S.INFO -> Mx.Dim
                 }
-                Text("${c.s.name}  ${c.area} / ${c.name}", color = col, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
-                Text(c.detail, color = Mx.Dim, fontSize = 11.sp)
-                if (c.fix.isNotEmpty() && (c.s == SelfTest.S.FAIL || c.s == SelfTest.S.WARN)) Text("fix: ${c.fix}", color = Mx.Phosphor, fontSize = 11.sp)
+                val key = "${c.area}/${c.name}"
+                Column(Modifier.fillMaxWidth().clickable {
+                    if (openRow == idx) openRow = -1 else {
+                        openRow = idx
+                        if (!dives.containsKey(key)) {
+                            dives = dives + (key to "reading live values...")
+                            Thread {
+                                val d = try { SelfTest.dive(ctx, c) } catch (e: Throwable) { "deep dive failed: ${e.message}" }
+                                dives = dives + (key to d)
+                            }.also { it.isDaemon = true }.start()
+                        }
+                    }
+                }) {
+                    Text((if (openRow == idx) "v " else "> ") + "${c.s.name}  ${c.area} / ${c.name}", color = col, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(c.detail, color = Mx.Dim, fontSize = 11.sp)
+                    if (c.fix.isNotEmpty() && (c.s == SelfTest.S.FAIL || c.s == SelfTest.S.WARN)) Text("fix: ${c.fix}", color = Mx.Phosphor, fontSize = 11.sp)
+                    if (openRow == idx) Text(
+                        dives[key] ?: "", color = Mx.Phosphor, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Mx.Panel).border(1.dp, Mx.Line).padding(6.dp)
+                    )
+                }
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {

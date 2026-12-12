@@ -5,50 +5,44 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 
-/** Terminal look: near-black background, phosphor-green text, monospace everywhere. */
+/**
+ * Pro dark look: graphite surfaces, one mint accent, status colours for good / warning / bad, sans-serif text.
+ * The old names are kept (Phosphor is now the accent, Dim the secondary grey) so every screen picks up the new look.
+ */
 object Mx {
-    val Bg = Color(0xFF020B05)
-    val Panel = Color(0xFF07140C)
-    val Line = Color(0xFF14532D)
-    val Phosphor = Color(0xFF00FF66)
-    val Dim = Color(0xFF3FA66B)
-    val Amber = Color(0xFFFFB000)
+    val Bg = Color(0xFF0A0E13)
+    val Panel = Color(0xFF111821)
+    val Surface2 = Color(0xFF18212C)
+    val Line = Color(0xFF243140)
+    val Phosphor = Color(0xFF35E0A1)
+    val Dim = Color(0xFF8A97A6)
+    val Amber = Color(0xFFFFB454)
+    val Text = Color(0xFFE8EEF4)
+    val Bad = Color(0xFFFF5C5C)
+    val Info = Color(0xFF4DA3FF)
+    val Violet = Color(0xFFA78BFA)
+
+    /** Falling-digit background of the old terminal look. Off by default. */
+    var rain = false
 }
 
-private val Mono = FontFamily.Monospace
-
-private val MatrixColors = darkColorScheme(
+private val ProColors = darkColorScheme(
     primary = Mx.Phosphor,
     onPrimary = Color.Black,
-    secondary = Mx.Dim,
+    secondary = Mx.Info,
     background = Mx.Bg,
-    onBackground = Mx.Phosphor,
+    onBackground = Mx.Text,
     surface = Mx.Panel,
-    onSurface = Mx.Phosphor,
-    surfaceVariant = Mx.Panel,
+    onSurface = Mx.Text,
+    surfaceVariant = Mx.Surface2,
     onSurfaceVariant = Mx.Dim,
     outline = Mx.Line,
     outlineVariant = Mx.Line,
-    error = Mx.Amber
+    error = Mx.Bad
 )
-
-private fun monoTypography(): Typography {
-    val t = Typography()
-    return t.copy(
-        titleLarge = t.titleLarge.copy(fontFamily = Mono),
-        titleMedium = t.titleMedium.copy(fontFamily = Mono),
-        bodyLarge = t.bodyLarge.copy(fontFamily = Mono),
-        bodyMedium = t.bodyMedium.copy(fontFamily = Mono),
-        bodySmall = t.bodySmall.copy(fontFamily = Mono),
-        labelLarge = t.labelLarge.copy(fontFamily = Mono),
-        labelMedium = t.labelMedium.copy(fontFamily = Mono),
-        labelSmall = t.labelSmall.copy(fontFamily = Mono)
-    )
-}
 
 @Composable
 fun MatrixTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = MatrixColors, typography = monoTypography(), content = content)
+    MaterialTheme(colorScheme = ProColors, typography = Typography(), content = content)
 }

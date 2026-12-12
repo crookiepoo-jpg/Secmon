@@ -261,6 +261,7 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
             if (output.isNotEmpty()) {
                 Text(
                     output,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     fontSize = 12.sp,
                     color = Mx.Phosphor,
                     modifier = Modifier.fillMaxWidth().heightIn(max = if (output.length > 400) 300.dp else 160.dp)

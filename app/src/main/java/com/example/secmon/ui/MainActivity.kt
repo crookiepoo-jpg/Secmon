@@ -9,6 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableStateOf
@@ -50,36 +54,42 @@ class MainActivity : ComponentActivity() {
         startService(Intent(this, SnifferVpnService::class.java).setAction(SnifferVpnService.ACTION_STOP))
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppGraph.init(applicationContext)
         setContent {
             MatrixTheme {
-                var page by remember { mutableStateOf("home") }
-                BackHandler(enabled = page != "home") { page = "home" }
+                var page by remember { mutableStateOf("dash") }
+                BackHandler(enabled = page != "dash") { page = "dash" }
                 androidx.compose.runtime.SideEffect { com.example.secmon.core.PerfAudit.screen = page }
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-                if (page == "log") {
-                    DebugScreen(onBack = { page = "home" })
-                } else if (page == "map") {
-                    MapScreen(
-                        onBack = { page = "home" },
-                        onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) }
-                    )
-                } else if (page == "home") {
-                    HomeScreen(
-                        onRequestPermissions = { permLauncher.launch(AppGraph.scanner.neededPermissions()) },
-                        onOpenSniffer = { page = "sniffer" },
-                        onOpenMap = { page = "map" },
-                        onOpenLog = { page = "log" }
-                    )
-                } else {
-                    SnifferScreen(
-                        onBack = { page = "home" },
-                        onStart = { requestCapture() },
-                        onStop = { stopCapture() }
-                    )
-                }
+                val perms = { permLauncher.launch(AppGraph.scanner.neededPermissions()) }
+                val full = page == "map" || page == "sniffer" || page == "log"
+                val imeUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(com.example.secmon.ui.Mx.Bg)) {
+                    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                        androidx.compose.foundation.layout.Box(
+                            if (!full && !imeUp) Modifier.weight(1f).consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars) else Modifier.weight(1f)
+                        ) {
+                            androidx.compose.animation.Crossfade(page, label = "page") { p ->
+                                when (p) {
+                                    "log" -> DebugScreen(onBack = { page = "dash" })
+                                    "map" -> MapScreen(onBack = { page = "dash" }, onRequestPermissions = perms)
+                                    "sniffer" -> SnifferScreen(onBack = { page = "dash" }, onStart = { requestCapture() }, onStop = { stopCapture() })
+                                    "radar" -> RadarScreen(onNavigate = { page = it })
+                                    "timeline" -> TimelineScreen()
+                                    "home" -> HomeScreen(
+                                        onRequestPermissions = perms,
+                                        onOpenSniffer = { page = "sniffer" },
+                                        onOpenMap = { page = "map" },
+                                        onOpenLog = { page = "log" }
+                                    )
+                                    else -> DashboardScreen(onNavigate = { page = it }, onRequestPermissions = perms)
+                                }
+                            }
+                        }
+                        if (!full && !imeUp) BottomBar(page) { page = it }
+                    }
                 com.example.secmon.ui.HelpOverlay()
                 }
             }

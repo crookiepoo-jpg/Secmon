@@ -169,6 +169,154 @@ object SelfTest {
         return out
     }
 
+    private fun yes(b: Boolean) = if (b) "yes" else "no"
+
+    private fun permNote(p: String) = when (p.substringAfterLast('.')) {
+        "ACCESS_FINE_LOCATION" -> "needed for GPS, Wi-Fi scan results and (Android 11 and lower) Bluetooth scanning"
+        "BLUETOOTH_SCAN" -> "needed to find Bluetooth LE devices and run the tracker"
+        "BLUETOOTH_CONNECT" -> "needed to read Bluetooth adapter state and names"
+        "NEARBY_WIFI_DEVICES" -> "needed for Wi-Fi scans without precise location (Android 13+)"
+        "POST_NOTIFICATIONS" -> "needed to show the ADB pairing-code notification"
+        else -> ""
+    }
+
+    /** Full explanation of one finding: why it matters, live readings gathered now, numbered fix steps and the CLI equivalent. */
+    fun dive(ctx0: Context, c: Check): String {
+        val ctx = ctx0.applicationContext
+        val why = StringBuilder()
+        val live = StringBuilder()
+        val steps = ArrayList<String>()
+        var cli = ""
+        try {
+            when ("${c.area}/${c.name}") {
+                "permissions/runtime permissions" -> {
+                    why.append("Android blocks each sensor until you allow it. A missing permission silently turns a feature into an empty screen.")
+                    val all = ArrayList<String>()
+                    all.add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    if (Build.VERSION.SDK_INT >= 31) { all.add(Manifest.permission.BLUETOOTH_SCAN); all.add(Manifest.permission.BLUETOOTH_CONNECT) }
+                    if (Build.VERSION.SDK_INT >= 33) { all.add(Manifest.permission.NEARBY_WIFI_DEVICES); all.add(Manifest.permission.POST_NOTIFICATIONS) }
+                    for (p in all) live.append(if (ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED) "granted  " else "DENIED   ").append(p.substringAfterLast('.')).append(": ").append(permNote(p)).append('\n')
+                    steps.add("Tap [grant missing] in this panel and allow each prompt.")
+                    steps.add("If a prompt does not appear, Android has stopped asking: tap [app settings] > Permissions and allow it there.")
+                    cli = "sec perms audit"
+                }
+                "system/location services" -> {
+                    why.append("Location is the master switch for GPS and for Wi-Fi/Bluetooth scan results. With it off the map has no position and sources cannot be placed.")
+                    val lm = ctx.getSystemService(LocationManager::class.java)
+                    for (pr in listOf("gps", "network", "passive", "fused")) live.append(pr).append(": ").append(yes(runCatching { lm.isProviderEnabled(pr) }.getOrDefault(false))).append('\n')
+                    steps.add("Swipe down and tap Location, or Settings > Location > On.")
+                    steps.add("Set Location accuracy / Google Location Accuracy on for faster fixes.")
+                }
+                "system/bluetooth" -> {
+                    why.append("BLE sources, the tracker and finding trackers or beacons all use the Bluetooth radio. Off means those lists stay empty.")
+                    val ad = ctx.getSystemService(BluetoothManager::class.java)?.adapter
+                    if (ad == null) live.append("no Bluetooth adapter on this device\n") else {
+                        live.append("adapter state: ${when (ad.state) { 10 -> "OFF"; 11 -> "turning on"; 12 -> "ON"; 13 -> "turning off"; else -> ad.state.toString() }}\n")
+                        live.append("LE scanner available: ${yes(ad.bluetoothLeScanner != null)}\n")
+                        live.append("multiple advertisement support: ${yes(ad.isMultipleAdvertisementSupported)}\n")
+                    }
+                    if (Build.VERSION.SDK_INT >= 31) live.append("scan permission: ${yes(ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED)}\n")
+                    steps.add("Swipe down and tap Bluetooth to turn it on.")
+                    steps.add("Tracking restarts by itself within 12 s once the radio is on.")
+                    cli = "sec ble track <address>"
+                }
+                "system/wi-fi" -> {
+                    why.append("Wi-Fi gives access points on the map and is required for the LAN scan.")
+                    val wm = ctx.getSystemService(WifiManager::class.java)
+                    live.append("enabled: ${yes(wm.isWifiEnabled)}\n5 GHz supported: ${yes(wm.is5GHzBandSupported)}\n")
+                    @Suppress("DEPRECATION")
+                    val wi = wm.connectionInfo
+                    if (wi != null) live.append("link: ${wi.linkSpeed} Mbps, ${wi.frequency} MHz, signal ${wi.rssi} dBm\n")
+                    if (Build.VERSION.SDK_INT >= 30) live.append("scan throttling by Android: ${yes(wm.isScanThrottleEnabled)} (4 scans per 2 minutes in the foreground)\n")
+                    steps.add("Turn Wi-Fi on from quick settings and join your network.")
+                    steps.add("If scans look sparse, Developer options > Wi-Fi scan throttling can be turned off.")
+                }
+                "map/gps fix" -> {
+                    why.append("Every dot on the map is placed relative to your GPS fix. A weak or missing fix moves dots by the size of its error.")
+                    val f = LocationTracker.fix.value
+                    if (f == null) live.append("no fix received yet\n") else live.append("provider ${f.provider}, accuracy ${f.acc.toInt()} m\n")
+                    val lm = ctx.getSystemService(LocationManager::class.java)
+                    live.append("gps provider on: ${yes(runCatching { lm.isProviderEnabled("gps") }.getOrDefault(false))}\n")
+                    steps.add("Move near a window or outside; indoors GPS often stays above 30 m.")
+                    steps.add("Open [map]: fast GPS (1 s) turns on while the map is open.")
+                    steps.add("Wait for accuracy under 15 m before judging distances.")
+                }
+                "map/live sources" -> {
+                    why.append("Sources are Wi-Fi networks, Bluetooth devices and cell towers heard in the last 10 minutes. Zero means a radio or a permission is off.")
+                    live.append("heard now: ${com.example.secmon.geo.Sightings.live().size}\n")
+                    steps.add("Check the three rows above: permissions, Location, Bluetooth and Wi-Fi must all be OK.")
+                    steps.add("Open [map] and wait about 20 seconds for a scan round.")
+                }
+                "map/base map" -> {
+                    why.append("The picture under the dots comes from tile servers and is cached on the phone to save data.")
+                    val d = File(ctx.cacheDir, "tiles")
+                    val files = d.walkTopDown().filter { it.isFile }.toList()
+                    live.append(TileLayer.status()).append("\ncached tiles: ${files.size}, ${files.sumOf { it.length() } / 1_048_576L} MB\n")
+                    steps.add("In [map] > [layers] pick another base if tiles are blank.")
+                    steps.add("Google bases need a key: sec map key paste")
+                    cli = "sec map base esri"
+                }
+                "bridge/bridge", "bridge/loopback listener", "bridge/token" -> {
+                    why.append("The bridge lets Termux run SecMon commands over loopback with a secret token. Treat the token like a password.")
+                    live.append("running: ${yes(AppGraph.cli.running)}\nlast start error: ${AppGraph.cli.lastError.ifEmpty { "none" }}\n")
+                    live.append("port ${com.example.secmon.cli.CliServer.PORT} answers: ${yes(reachable("127.0.0.1", com.example.secmon.cli.CliServer.PORT))}\n")
+                    steps.add("Tap [bridge:off] to turn it on.")
+                    steps.add("Tap [copy token], then in Termux: echo (paste) > ~/.secmon_token")
+                    cli = "bash ~/secmon/scripts/sec.sh status"
+                }
+                "lan/scan network" -> {
+                    why.append("The LAN scan sends probes through the Wi-Fi network directly, so it works even with a VPN on, but not on mobile data.")
+                    val cm = ctx.getSystemService(ConnectivityManager::class.java)
+                    for (n in cm.allNetworks) {
+                        val cap = cm.getNetworkCapabilities(n) ?: continue
+                        val lp = cm.getLinkProperties(n)
+                        val kind = if (cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) "VPN" else if (cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) "Wi-Fi" else if (cap.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) "mobile" else "other"
+                        live.append("$kind ${lp?.interfaceName ?: ""} ${lp?.linkAddresses?.joinToString { it.address.hostAddress ?: "" } ?: ""}")
+                        val gw = lp?.routes?.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress
+                        if (gw != null) live.append(" gw $gw")
+                        live.append('\n')
+                    }
+                    steps.add("Join your Wi-Fi network, then tap [lan].")
+                    cli = "sec lan scan"
+                }
+                "adb/classic ADB 5555" -> {
+                    why.append("Port 5555 is ADB over the network. While it is open, any device on this Wi-Fi can request control; each still needs your tap on Android's approve dialog.")
+                    live.append("answers on loopback: ${yes(reachable("127.0.0.1", 5555))}\n")
+                    steps.add("Open [adb] and tap [close 5555], or run: adb usb")
+                    steps.add("Run bash ~/secmon/scripts/adbshield.sh start to be warned about strangers while it is open.")
+                    cli = "bash ~/secmon/scripts/adbshield.sh start"
+                }
+                "adb/shell test (id)" -> {
+                    why.append("This runs a real command through the app's paired ADB connection. It proves pairing, TLS and the shell service all work.")
+                    live.append(c.detail).append('\n')
+                    steps.add("Turn on Wireless debugging in Developer options.")
+                    steps.add("Open [adb], pair with the notification (see the how-to guide), then run [deep test] again.")
+                    cli = "sec adb run id"
+                }
+                "app/crash log" -> {
+                    why.append("Background crashes are caught and saved so the app keeps running. Each entry names the thread and the line that failed.")
+                    live.append(Guard.readLog().takeLast(1800)).append('\n')
+                    steps.add("Send the log lines to your developer, then clear it.")
+                    cli = "sec crash   /   sec crash clear"
+                }
+                "storage/free space" -> {
+                    why.append("Map tiles, packet captures and reports need room. Low storage makes saves fail.")
+                    live.append("free: ${ctx.filesDir.usableSpace / 1_048_576L} MB, tile cache: ${File(ctx.cacheDir, "tiles").walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1_048_576L} MB\n")
+                    steps.add("Clear the tile cache from [map] or free storage in Settings.")
+                }
+                else -> why.append("No extra detail is written for this check. The reading and fix are shown above.")
+            }
+        } catch (e: Throwable) {
+            live.append("deep dive failed: ${e.javaClass.simpleName} ${e.message ?: ""}\n")
+        }
+        return buildString {
+            append("WHY IT MATTERS\n").append(why).append("\n\nLIVE READINGS (taken now)\n").append(live.toString().trimEnd().ifEmpty { c.detail })
+            if (steps.isNotEmpty()) { append("\n\nHOW TO FIX\n"); steps.forEachIndexed { i, st -> append("${i + 1}. $st\n") } }
+            else if (c.fix.isNotEmpty()) append("\n\nHOW TO FIX\n1. ${c.fix}\n")
+            if (cli.isNotEmpty()) append("\nCLI\n$cli")
+        }.trimEnd()
+    }
+
     fun render(l: List<Check>): String = buildString {
         val f = l.count { it.s == S.FAIL }
         val w = l.count { it.s == S.WARN }
