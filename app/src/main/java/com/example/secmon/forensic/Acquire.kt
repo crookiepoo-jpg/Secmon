@@ -36,9 +36,10 @@ object Acquire {
         val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val f = File(artifactDir(ctx, caseId), "%02d-%s".format(counter, safe))
         f.writeText(text)
-        val sha = fileSha(f)
-        CaseStore.addArtifact(f.name, f.absolutePath, sha, f.length(), how, caseId)
-        CaseStore.custody("SecMon", "artifact collected", "${f.name} sha256=$sha size=${f.length()} via=$how", caseId)
+        val size = f.length()
+        val item = Vault.ingest(ctx, f, "artifact", f.name, caseId, how, deleteSource = true)
+        CaseStore.addArtifact(f.name, "vault:${item.sha}", item.sha, size, how, caseId)
+        CaseStore.custody("SecMon", "artifact collected", "${f.name} sha256=${item.sha} size=$size via=$how", caseId)
         return true
     }
 

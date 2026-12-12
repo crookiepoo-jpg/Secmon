@@ -62,6 +62,8 @@ object AppGraph {
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseNewCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseStatusCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseListCmd()))
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseNoteCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseAcquireCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseVerifyCmd()))
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseBundleCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseSearchCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseCloseCmd()))
+            register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultStatusCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultListCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultSearchCmd(ctx)))
+            register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultVerifyCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultExportCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultSnapshotCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultPruneCmd(ctx)))
             register(com.example.secmon.cli.Safe(SelfTestCmd(ctx))); register(com.example.secmon.cli.Safe(CrashCmd()))
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")

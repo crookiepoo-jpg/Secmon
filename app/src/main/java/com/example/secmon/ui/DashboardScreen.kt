@@ -168,6 +168,12 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
                 ActionTile("doc", "Case file", "evidence, signed bundle", Modifier.weight(1f), "case.panel") { sheet = "case" }
             }
 
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionTile("shield", "Vault", "everything saved, encrypted", Modifier.weight(1f), "vault.panel") { sheet = "vault" }
+                ActionTile("map", "Network map", "approved devices", Modifier.weight(1f), "nav.radar") { onNavigate("radar") }
+            }
+
             SectionTitle("Recent activity")
             val recent = conns.sortedByDescending { it.lastSeen }.take(5)
             if (recent.isEmpty()) Text("Nothing yet. Turn on Wireless to start listening.", color = Mx.Dim, fontSize = 13.sp)
@@ -175,6 +181,7 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
         }
         Sheet(sheet == "adb", { sheet = null }) { AdbPanel(onClose = { sheet = null }) }
         Sheet(sheet == "case", { sheet = null }) { CasePanel(onClose = { sheet = null }) }
+        Sheet(sheet == "vault", { sheet = null }) { VaultPanel(onClose = { sheet = null }) }
         Sheet(sheet == "test", { sheet = null }) { SelfTestPanel(onClose = { sheet = null }) }
     }
 }

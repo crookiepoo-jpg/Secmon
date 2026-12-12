@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
         AppGraph.init(applicationContext)
         com.example.secmon.core.DeviceBook.start(applicationContext)
         com.example.secmon.forensic.Forensics.start(applicationContext)
+        com.example.secmon.forensic.Vault.init(applicationContext)
+        com.example.secmon.forensic.Vault.autoSnapshot(applicationContext)
         setContent {
             MatrixTheme {
                 var page by remember { mutableStateOf("dash") }

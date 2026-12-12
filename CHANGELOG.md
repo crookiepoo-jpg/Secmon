@@ -1,5 +1,8 @@
 # SecMon changelog
 
+## 0.43
+- Vault: one private folder the app creates for everything it saves. Items are catalogued (kind, case, size, hash, date), stored once by SHA-256, gzipped when text-like and encrypted with AES-256-GCM under a non-exportable Keystore key. Case artifacts, bundles, reports, evidence exports, daily snapshots (device book, score, connections, self test, crash log) all go there; no plaintext copies are left in the app folder. Home > Vault: browse, search, verify, export to Download/SecMon, delete, prune. CLI: `vault status|list|search|verify|export|snapshot|prune`.
+
 ## 0.42
 Forensic case files, a network map, and repo protection:
 - Approved stays approved: every LAN device is now a connection you can approve, approvals survive scans and restarts, and an approved device that later looks risky stays approved with its flag shown. Approved items no longer cost security score.

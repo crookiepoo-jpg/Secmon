@@ -44,6 +44,13 @@ object Evidence {
         val f = File(dir, "evidence-$stamp.txt")
         f.writeText(text)
         File(dir, "evidence-$stamp.txt.sha256").writeText("$whole  evidence-$stamp.txt\n")
-        return Out(f.absolutePath, whole, text, conns.size)
+        val cid = com.example.secmon.forensic.CaseStore.activeId.value ?: ""
+        val where = try {
+            val a = com.example.secmon.forensic.Vault.ingest(ctx, f, "evidence", f.name, cid, "timeline export sha256=$whole", deleteSource = true)
+            val sc = File(dir, "evidence-$stamp.txt.sha256")
+            com.example.secmon.forensic.Vault.ingest(ctx, sc, "evidence", sc.name, cid, "hash of ${f.name}", deleteSource = true)
+            "vault item #${a.id}"
+        } catch (_: Throwable) { f.absolutePath }
+        return Out(where, whole, text, conns.size)
     }
 }

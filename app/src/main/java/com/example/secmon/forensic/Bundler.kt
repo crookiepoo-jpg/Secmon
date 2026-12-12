@@ -40,7 +40,11 @@ object Bundler {
         w("artifacts.jsonl", arts.joinToString("\n") {
             JSONObject().put("name", it.name).put("sha256", it.sha256).put("size", it.size).put("how", it.cmd).put("ts", CaseStore.iso(it.ts)).toString()
         } + "\n")
-        for (a in arts) { val f = File(a.path); if (f.exists()) f.copyTo(File(dir, "artifacts/${a.name}"), overwrite = true) }
+        for (a in arts) {
+            val dest = File(dir, "artifacts/${a.name}")
+            if (a.path.startsWith("vault:")) Vault.copyTo(a.path.removePrefix("vault:"), dest)
+            else { val f = File(a.path); if (f.exists()) f.copyTo(dest, overwrite = true) }
+        }
         w("report.html", Report.html(c, signer.hardware, ver, chainOk, chainMsg))
         w("signer.pub.pem", signer.publicPem)
         w("signer.chain.pem", signer.chainPem)
@@ -87,6 +91,9 @@ object Bundler {
             dl = try { Share.toDownloads(ctx, zip, "application/zip") } catch (e: Throwable) { null }
             runCatching { Share.toDownloads(ctx, File(base, "${zip.name}.sha256"), "text/plain") }
         }
+        // keep the bundle in the encrypted vault, and leave no plaintext copy behind in the app folder
+        runCatching { Vault.ingest(ctx, zip, "bundle", zip.name, caseId, "signed bundle sha256=$zipSha") }
+        dir.deleteRecursively(); zip.delete(); File(base, "${zip.name}.sha256").delete()
         return Result(zip, zipSha, files.size + 3, chainMsg, signer.hardware, dl)
     }
 

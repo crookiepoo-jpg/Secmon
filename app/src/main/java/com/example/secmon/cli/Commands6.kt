@@ -1,0 +1,81 @@
+package com.example.secmon.cli
+
+import android.content.Context
+import com.example.secmon.forensic.CaseStore
+import com.example.secmon.forensic.Vault
+import com.example.secmon.model.Tier
+
+private fun kb(n: Long) = if (n >= 1_048_576) "%.1f MB".format(n / 1_048_576.0) else "%.0f KB".format(n / 1024.0)
+
+class VaultStatusCmd(private val ctx: Context) : Command {
+    override val name = "vault status"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        Vault.init(ctx)
+        val s = Vault.stats()
+        return CommandResult(
+            "items ${s.items}  unique files ${s.objects}\nbefore ${kb(s.raw)}  on disk ${kb(s.stored)}\nencryption AES-256-GCM, ${Vault.keyHardware()}\n" +
+                s.byKind.entries.joinToString("\n") { "  ${it.key}: ${it.value}" }
+        )
+    }
+}
+
+/** `vault list [kind]` lists catalogued items (artifact, bundle, report, evidence, snapshot, crash). */
+class VaultListCmd(private val ctx: Context) : Command {
+    override val name = "vault list"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        Vault.init(ctx)
+        val l = Vault.list(a.positional.firstOrNull(), null, null, 60)
+        return CommandResult(if (l.isEmpty()) "Nothing saved." else l.joinToString("\n") { "#${it.id}  ${CaseStore.iso(it.created)}  ${it.kind}  ${kb(it.size)}  ${it.name}" })
+    }
+}
+
+class VaultSearchCmd(private val ctx: Context) : Command {
+    override val name = "vault search"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        Vault.init(ctx)
+        val q = a.positional.joinToString(" ")
+        if (q.isBlank()) return CommandResult("Usage: vault search <text>")
+        val l = Vault.list(null, null, q, 60)
+        return CommandResult(if (l.isEmpty()) "No matches." else l.joinToString("\n") { "#${it.id}  ${it.kind}  ${it.name}  ${it.caseId}" })
+    }
+}
+
+class VaultVerifyCmd(private val ctx: Context) : Command {
+    override val name = "vault verify"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        Vault.init(ctx)
+        val (n, bad) = Vault.verify()
+        return CommandResult(if (bad.isEmpty()) "OK: $n stored files decrypt and match their hash." else "PROBLEMS in ${bad.size} of $n:\n" + bad.joinToString("\n"))
+    }
+}
+
+/** `vault export <id>` writes a decrypted copy into Download/SecMon (read it from Termux at ~/storage/downloads/SecMon). */
+class VaultExportCmd(private val ctx: Context) : Command {
+    override val name = "vault export"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val id = a.positional.firstOrNull()?.removePrefix("#")?.toLongOrNull() ?: return CommandResult("Usage: vault export <id>   (ids from: vault list)")
+        return CommandResult("Saved to " + Vault.export(ctx, id) + "\nIn Termux: ~/storage/downloads/SecMon/")
+    }
+}
+
+class VaultSnapshotCmd(private val ctx: Context) : Command {
+    override val name = "vault snapshot"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args) = CommandResult("Saved ${Vault.snapshot(ctx)} items.")
+}
+
+/** `vault prune [days]` deletes snapshots and crash logs older than N days (default 90). Cases, bundles and reports are never pruned. */
+class VaultPruneCmd(private val ctx: Context) : Command {
+    override val name = "vault prune"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        Vault.init(ctx)
+        val d = a.positional.firstOrNull()?.toIntOrNull() ?: 90
+        return CommandResult("Removed ${Vault.prune(d, "snapshot") + Vault.prune(d, "crash")} items older than $d days.")
+    }
+}

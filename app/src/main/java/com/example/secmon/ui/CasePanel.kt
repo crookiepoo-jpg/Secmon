@@ -142,7 +142,9 @@ fun CasePanel(onClose: () -> Unit) {
                     f.parentFile?.mkdirs()
                     f.writeText(Report.html(c, info.hardware, v, ok, m))
                     CaseStore.custody(c.examiner, "report saved", "${f.name} sha256=${com.example.secmon.forensic.Acquire.fileSha(f)}")
-                    "Report saved to " + Share.toDownloads(ctx, f, "text/html")
+                    val where = Share.toDownloads(ctx, f, "text/html")
+                    com.example.secmon.forensic.Vault.ingest(ctx, f, "report", f.name, c.id, "court-style report", deleteSource = true)
+                    "Report saved to $where and kept in the vault"
                 }
             }, color = Mx.Violet, help = "case.report")
 
