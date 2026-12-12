@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -65,11 +67,11 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.SideEffect { com.example.secmon.core.PerfAudit.screen = page }
                 val perms = { permLauncher.launch(AppGraph.scanner.neededPermissions()) }
                 val full = page == "map" || page == "sniffer" || page == "log"
-                val imeUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+                val imeUp = WindowInsets.isImeVisible
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(com.example.secmon.ui.Mx.Bg)) {
                     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
                         androidx.compose.foundation.layout.Box(
-                            if (!full && !imeUp) Modifier.weight(1f).consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.navigationBars) else Modifier.weight(1f)
+                            if (!full && !imeUp) Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars) else Modifier.weight(1f)
                         ) {
                             androidx.compose.animation.Crossfade(page, label = "page") { p ->
                                 when (p) {
