@@ -63,7 +63,7 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
     val lanProgress by LanScanner.progress.collectAsState()
     var sheet by remember { mutableStateOf<String?>(null) }
 
-    val threats = conns.count { it.flagged && it.endedAt == null }
+    val threats = conns.count { it.flagged && !it.approved && it.endedAt == null }
     val active = conns.count { it.endedAt == null }
     val lanDevices = LanScanner.last.count { !it.self }
 
@@ -165,7 +165,7 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionTile("packet", "Sniffer", "traffic by app", Modifier.weight(1f), "nav.sniffer") { onNavigate("sniffer") }
-                ActionTile("doc", "Evidence", "export with hashes", Modifier.weight(1f), "nav.timeline") { onNavigate("timeline") }
+                ActionTile("doc", "Case file", "evidence, signed bundle", Modifier.weight(1f), "case.panel") { sheet = "case" }
             }
 
             SectionTitle("Recent activity")
@@ -174,6 +174,7 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
             for (c in recent) ActivityRow(c) { onNavigate("timeline") }
         }
         Sheet(sheet == "adb", { sheet = null }) { AdbPanel(onClose = { sheet = null }) }
+        Sheet(sheet == "case", { sheet = null }) { CasePanel(onClose = { sheet = null }) }
         Sheet(sheet == "test", { sheet = null }) { SelfTestPanel(onClose = { sheet = null }) }
     }
 }

@@ -32,6 +32,14 @@ class SessionManager {
     private fun keyOf(c: Connection) = "${c.source.name}|${c.peer}"
     private fun saveTrusted() { prefs?.edit()?.putStringSet("keys", HashSet(trusted))?.apply() }
     fun isTrusted(c: Connection) = keyOf(c) in trusted
+    /** The stable identity an approval is stored under: source and peer name. */
+    fun keyFor(c: Connection) = keyOf(c)
+    fun isTrustedKey(k: String) = k in trusted
+    /** Takes back an approval for a device that is not currently live (used by the network map). */
+    fun forgetKey(k: String) {
+        trusted.remove(k); saveTrusted()
+        _connections.update { l -> l.map { if (keyOf(it) == k) it.copy(approved = false, accessCount = 0) else it } }
+    }
     fun trustedCount() = trusted.size
 
     /** Takes back an approval, here and in saved memory. */
@@ -59,8 +67,8 @@ class SessionManager {
         details: Map<String, String> = emptyMap()
     ): String {
         var c = Connection(UUID.randomUUID().toString().take(8), source, peer, flagReason = flagReason, details = details)
-        // Previously approved and nothing suspicious now: come back already approved (blue).
-        if (flagReason == null && keyOf(c) in trusted) {
+        // Previously approved: it comes back approved, even if something about it looks off now. The flag stays visible.
+        if (keyOf(c) in trusted) {
             c = c.copy(approved = true, accessCount = 1, details = details + ("memory" to "approved in an earlier session"))
         }
         _connections.update { list ->

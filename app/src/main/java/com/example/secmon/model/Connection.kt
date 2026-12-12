@@ -1,6 +1,6 @@
 package com.example.secmon.model
 
-enum class Source { VPN_FLOW, BLE, NFC, WIFI, ADB, TERMUX, SHIZUKU, ROOT, IN_APP, SENSOR, APP, NET }
+enum class Source { VPN_FLOW, BLE, NFC, WIFI, ADB, TERMUX, SHIZUKU, ROOT, IN_APP, SENSOR, APP, NET, LAN }
 enum class ConnState { ACTIVE_UNASSESSED, APPROVED_ACCESSED, ENDED }
 enum class Tier { NORMAL, SPECIAL, SHIZUKU, ROOT }
 

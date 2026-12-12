@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppGraph.init(applicationContext)
+        com.example.secmon.core.DeviceBook.start(applicationContext)
+        com.example.secmon.forensic.Forensics.start(applicationContext)
         setContent {
             MatrixTheme {
                 var page by remember { mutableStateOf("dash") }
@@ -78,7 +80,7 @@ class MainActivity : ComponentActivity() {
                                     "log" -> DebugScreen(onBack = { page = "dash" })
                                     "map" -> MapScreen(onBack = { page = "dash" }, onRequestPermissions = perms)
                                     "sniffer" -> SnifferScreen(onBack = { page = "dash" }, onStart = { requestCapture() }, onStop = { stopCapture() })
-                                    "radar" -> RadarScreen(onNavigate = { page = it })
+                                    "radar" -> ScanPage(onNavigate = { page = it })
                                     "timeline" -> TimelineScreen()
                                     "home" -> HomeScreen(
                                         onRequestPermissions = perms,

@@ -47,12 +47,14 @@ object Score {
             }
         }
         for (c in AppGraph.sessions.connections.value) {
-            if (c.endedAt != null) continue
+            if (c.endedAt != null || c.source == com.example.secmon.model.Source.LAN) continue
+            if (c.approved) continue
             if (c.flagged) cost("threat", 30, "Flagged: ${c.peer.take(32)}", 10)
             else if (!c.approved) cost("review", 10, "Unreviewed ${c.source.name.lowercase()}: ${c.peer.take(28)}", 2)
         }
         for (d in LanScanner.last) {
             if (d.self) continue
+            if (AppGraph.sessions.connections.value.any { it.approved && it.source == com.example.secmon.model.Source.LAN && it.details["ip"] == d.ip }) continue
             if (d.risk.isNotEmpty()) cost("lan", 18, "Risky device ${d.ip}", 6)
             else if (d.isNew) cost("new", 9, "New device ${d.ip}", 3)
         }

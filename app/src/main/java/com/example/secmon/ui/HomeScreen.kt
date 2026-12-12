@@ -52,7 +52,7 @@ private val FILTERS = listOf("ALL", "SHELL", "NET", "MY NETS", "BLE/NFC", "OTHER
 
 private fun matches(c: Connection, f: String) = when (f) {
     "SHELL" -> c.source in setOf(Source.ADB, Source.TERMUX, Source.SHIZUKU, Source.ROOT, Source.IN_APP)
-    "NET" -> c.source in setOf(Source.VPN_FLOW, Source.WIFI, Source.NET)
+    "NET" -> c.source in setOf(Source.VPN_FLOW, Source.WIFI, Source.NET, Source.LAN)
     "MY NETS" -> c.source == Source.WIFI && c.details.containsKey("verdict")
     "BLE/NFC" -> c.source in setOf(Source.BLE, Source.NFC)
     "OTHER" -> c.source in setOf(Source.SENSOR, Source.APP)
@@ -377,6 +377,7 @@ fun Connection.typeLabel(): String = when (source) {
     Source.NFC -> "NFC"
     Source.VPN_FLOW -> "APP TRAFFIC"
     Source.NET -> "NETWORK CHECK"
+    Source.LAN -> "LAN DEVICE"
     Source.SENSOR -> "SENSOR"
     Source.APP -> "APP PERMISSION"
     Source.ADB, Source.TERMUX, Source.SHIZUKU, Source.ROOT, Source.IN_APP -> "SHELL / ACCESS"

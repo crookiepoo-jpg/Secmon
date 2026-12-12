@@ -1,5 +1,12 @@
 # SecMon changelog
 
+## 0.42
+Forensic case files, a network map, and repo protection:
+- Approved stays approved: every LAN device is now a connection you can approve, approvals survive scans and restarts, and an approved device that later looks risky stays approved with its flag shown. Approved items no longer cost security score.
+- Network map (Radar tab > Network map): router in the middle, approved devices on the inner ring, review and flagged devices outside, offline approved devices dimmed with dashed links. LAN, Bluetooth and Wi-Fi views. Tap a device to approve or un-approve. Remembered in a persistent device book.
+- Case files (Home > Case file): open a case, notes, collect (device, every app with signer and risky permissions, network, self test; optional ADB: settings, sockets, accessibility, device admin, logs), full-text search, hash-chained chain of custody with Verify, signed bundle (Keystore ECDSA P-256) with verify.sh, HTML court-style report. Saved to Download/SecMon. CLI: `case new|status|list|note|acquire [adb]|verify|bundle|search|close`.
+- Repo protection: scripts/repoguard.sh (fix, scan, history, hook, status, lock, purge) blocks tokens, keys, databases, captures and case files from being committed; ship.sh runs it before every commit. App backup is switched off. SECURITY.md.
+
 ## 0.41
 - scripts/adbperf.sh: measure (cold start, frames, memory, CPU, battery, crashes), tune (compile ahead of time, Doze exemption, background allow, active standby bucket), undo, before/after report, crashes, heavy. Saves to ~/adb-perf/ with SHA-256.
 Whole-app look revamp, modern pro dark:

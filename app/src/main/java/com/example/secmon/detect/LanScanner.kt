@@ -189,23 +189,34 @@ object LanScanner {
         }
         prefs.edit().putStringSet(bkey, result.map { it.name.ifEmpty { it.ip } }.toSet() + (known ?: emptySet())).apply()
 
+        // Every other device becomes a LAN connection, so it can be approved once and stay approved.
+        // The peer name is the device's name when it has one, so approval survives a changed IP address.
+        val livePeers = HashSet<String>()
         for (d in result) {
             if (d.self) continue
             val reason = when {
                 d.risk.isNotEmpty() -> d.risk.trim()
                 d.isNew -> "new device on this network"
                 else -> null
-            } ?: continue
-            val peer = "LAN ${d.ip}${if (d.name.isNotEmpty()) " ${d.name}" else ""}"
-            if (sessions.findActive(Source.NET, peer) == null) {
-                sessions.open(
-                    Source.NET, peer, flagReason = reason,
-                    details = mapOf(
-                        "ip" to d.ip, "role" to d.role, "open ports" to d.ports.joinToString(),
-                        "evidence" to d.via.joinToString(), "confidence" to "${d.confidence()}%"
-                    )
-                )
             }
+            val peer = "LAN ${d.name.ifEmpty { d.ip }}"
+            livePeers.add(peer)
+            val info = mapOf(
+                "ip" to d.ip, "role" to d.role, "open ports" to d.ports.joinToString(),
+                "evidence" to d.via.joinToString(), "confidence" to "${d.confidence()}%",
+                "gateway" to d.gateway.toString(), "reply ms" to (if (d.rtt == Int.MAX_VALUE) "" else d.rtt.toString())
+            )
+            val existing = sessions.findActive(Source.LAN, peer)
+            if (existing == null) sessions.open(Source.LAN, peer, flagReason = reason, details = info)
+            else {
+                sessions.touch(existing.id, info)
+                if (reason != null) sessions.flag(existing.id, reason)
+            }
+        }
+        if (result.size > 1) {
+            sessions.connections.value
+                .filter { it.source == Source.LAN && it.endedAt == null && it.peer !in livePeers }
+                .forEach { sessions.end(it.id) }
         }
 
         last = result

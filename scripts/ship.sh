@@ -64,6 +64,7 @@ else
 fi
 
 step "2/4" "Committing"
+if [ -f scripts/repoguard.sh ]; then bash scripts/repoguard.sh fix || { echo "Nothing was committed or pushed."; exit 1; }; fi
 git add -A
 if git commit -qm "$VER"; then NEW=1; git show --stat --format='  %h %s' HEAD | tail -n 12; else NEW=0; echo "  nothing changed, rebuilding current code"; fi
 step "3/4" "Pushing to GitHub"
