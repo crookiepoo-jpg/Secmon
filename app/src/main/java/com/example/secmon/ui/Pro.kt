@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -167,6 +168,35 @@ fun ProIcon(kind: String, tint: Color, size: Dp = 24.dp) {
                 drawLine(tint, o(0.34f, 0.38f), o(0.66f, 0.38f), sw, StrokeCap.Round)
                 drawLine(tint, o(0.34f, 0.58f), o(0.66f, 0.58f), sw, StrokeCap.Round)
             }
+            "layers" -> {
+                // stacked diamonds, the map-apps layers glyph
+                for (dy in listOf(0f, 0.22f)) {
+                    val p = Path().apply {
+                        moveTo(0.5f * s, (0.14f + dy) * s); lineTo(0.88f * s, (0.34f + dy) * s)
+                        lineTo(0.5f * s, (0.54f + dy) * s); lineTo(0.12f * s, (0.34f + dy) * s); close()
+                    }
+                    drawPath(p, tint, style = st)
+                }
+            }
+            "compass" -> {
+                drawCircle(tint, s * 0.42f, o(0.5f, 0.5f), style = st)
+                val p = Path().apply {
+                    moveTo(0.5f * s, 0.2f * s); lineTo(0.62f * s, 0.5f * s); lineTo(0.5f * s, 0.8f * s); lineTo(0.38f * s, 0.5f * s); close()
+                }
+                drawPath(p, tint)
+            }
+            "target" -> {
+                drawCircle(tint, s * 0.34f, o(0.5f, 0.5f), style = st)
+                drawCircle(tint, s * 0.09f, o(0.5f, 0.5f))
+                for ((x1, y1, x2, y2) in listOf(
+                    listOf(0.5f, 0.04f, 0.5f, 0.2f), listOf(0.5f, 0.8f, 0.5f, 0.96f),
+                    listOf(0.04f, 0.5f, 0.2f, 0.5f), listOf(0.8f, 0.5f, 0.96f, 0.5f)
+                )) drawLine(tint, o(x1, y1), o(x2, y2), sw, StrokeCap.Round)
+            }
+            "list" -> for (y in listOf(0.26f, 0.5f, 0.74f)) {
+                drawCircle(tint, s * 0.05f, o(0.2f, y))
+                drawLine(tint, o(0.36f, y), o(0.86f, y), sw, StrokeCap.Round)
+            }
             else -> drawCircle(tint, s * 0.35f, o(0.5f, 0.5f), style = st)
         }
     }
@@ -215,4 +245,26 @@ fun Sheet(open: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
                 .navigationBarsPadding()
         ) { content() }
     }
+}
+
+/**
+ * Circular floating action button in the modern map-app style: soft shadow, 52 dp target,
+ * mint icon on a graphite disc. Long-press opens help when a topic is given.
+ */
+@Composable
+fun MapFab(icon: String, desc: String, active: Boolean = false, help: String? = null, onClick: () -> Unit) {
+    val hap = LocalHapticFeedback.current
+    val go = {
+        hap.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onClick()
+    }
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(
+        Modifier.size(52.dp).shadow(8.dp, shape)
+            .clip(shape).background(if (active) Mx.Phosphor.copy(alpha = 0.22f) else Mx.Panel.copy(alpha = 0.94f))
+            .border(1.dp, if (active) Mx.Phosphor else Mx.Line, shape)
+            .semantics { role = Role.Button; contentDescription = desc; selected = active }
+            .then(if (help != null) Modifier.helpClick(help, go) else Modifier.clickable { go() }),
+        contentAlignment = Alignment.Center
+    ) { ProIcon(icon, if (active) Mx.Phosphor else Mx.Text, 24.dp) }
 }

@@ -17,7 +17,10 @@ import kotlin.math.abs
 /** Keeps the best recent position. GPS wins over network position when both are fresh. */
 @SuppressLint("MissingPermission")
 object LocationTracker {
-    data class Fix(val lat: Double, val lon: Double, val acc: Float, val rx: Long, val provider: String, val el: Long = 0L)
+    data class Fix(
+        val lat: Double, val lon: Double, val acc: Float, val rx: Long, val provider: String, val el: Long = 0L,
+        val speedMps: Float = -1f, val bearingDeg: Float = -1f, val altM: Double = Double.NaN
+    )
 
     private val _fix = MutableStateFlow<Fix?>(null)
     val fix: StateFlow<Fix?> = _fix
@@ -72,12 +75,30 @@ object LocationTracker {
             old.provider == LocationManager.GPS_PROVIDER && now - old.rx < 15_000
         ) return
         if (old == null) DebugLog.d("gps", "first fix via $prov +/-${l.accuracy.toInt()} m")
-        val nf = Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 50f, now, prov, l.elapsedRealtimeNanos / 1_000_000L)
+        val nf = Fix(
+            l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 50f, now, prov,
+            l.elapsedRealtimeNanos / 1_000_000L,
+            if (l.hasSpeed()) l.speed else -1f,
+            if (l.hasBearing()) l.bearing else -1f,
+            if (l.hasAltitude()) l.altitude else Double.NaN
+        )
         synchronized(history) {
             history.add(nf)
             if (history.size > 150) history.subList(0, 50).clear()
         }
         _fix.value = nf
+    }
+
+    fun hasPermission(ctx: Context): Boolean =
+        ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    fun servicesOn(ctx: Context): Boolean {
+        val lm = ctx.getSystemService(LocationManager::class.java) ?: return false
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled
+            else lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        }.getOrDefault(false)
     }
 
     /** Safe to call repeatedly. Does nothing until location permission is granted. */

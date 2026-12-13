@@ -3,6 +3,9 @@ package com.example.secmon
 import com.example.secmon.core.Help
 import com.example.secmon.core.PatchAge
 import com.example.secmon.forensic.VaultKind
+import com.example.secmon.geo.Geo
+import com.example.secmon.geo.MapLabels
+import com.example.secmon.core.SafeModeLogic
 import com.example.secmon.net.fmtBytes
 import com.example.secmon.net.ip4
 import com.example.secmon.net.putU16
@@ -81,5 +84,57 @@ class PureLogicTest {
             assertTrue("missing help topic $id", Help.topic(id) != null)
         }
         assertTrue(Help.topic("vault.import")!!.cli.any { it.contains("vault import") })
+    }
+
+    @Test fun plusCodeMatchesGoogleMaps() {
+        assertEquals("8FVC9G8F+6X", Geo.plusCode(47.365590, 8.524997))
+        assertEquals("6FG22222+22", Geo.plusCode(0.0, 0.0))
+        assertEquals(11, Geo.plusCode(38.8977, -77.0365).length)
+    }
+
+    @Test fun compassAndCoordinatesFormat() {
+        assertEquals("N", Geo.compass(0.0))
+        assertEquals("NE", Geo.compass(45.0))
+        assertEquals("S", Geo.compass(181.0))
+        assertEquals("NNW", Geo.compass(337.5))
+        assertEquals("38.897700, -77.036500", Geo.fmtCoord(38.8977, -77.0365))
+        assertTrue(Geo.fmtDms(38.8977, -77.0365).endsWith("W"))
+        assertEquals("85 m / 279 ft", Geo.fmtDist(85.0))
+        assertTrue(Geo.bearing(0.0, 0.0, 1.0, 0.0) < 1.0)
+        assertTrue(kotlin.math.abs(Geo.bearing(0.0, 0.0, 0.0, 1.0) - 90.0) < 1.0)
+    }
+
+    @Test fun labelThresholdsDeclutterWhenZoomedOut() {
+        assertTrue(MapLabels.buildingNames(MapLabels.effRadius(30, 1f)))
+        assertFalse(MapLabels.buildingNames(MapLabels.effRadius(600, 1f)))
+        assertTrue(MapLabels.roadNames(MapLabels.effRadius(300, 1f)))
+        assertFalse(MapLabels.minorRoadNames(MapLabels.effRadius(300, 1f)))
+        assertTrue(MapLabels.minorRoadNames(MapLabels.effRadius(300, 4f)))
+    }
+
+    @Test fun helpTopicsCoverTheMap() {
+        for (id in listOf("map.layers", "map.basemap", "map.labels", "map.compass")) {
+            assertTrue("missing help topic $id", Help.topic(id) != null)
+        }
+    }
+
+    @Test fun safeModePlansAndElapsed() {
+        val prior = SafeModeLogic.Prior(bridgeOn = true, scanOn = true, snifferOn = false, dndFilter = 1)
+        val on = SafeModeLogic.enablePlan(prior)
+        assertTrue(on.any { it.contains("Stop the Termux Bridge") })
+        assertTrue(on.any { it.contains("Pause wireless scanning") })
+        assertTrue(on.any { it.contains("Sniffer already off") })
+        val off = SafeModeLogic.restorePlan(prior)
+        assertTrue(off.any { it.contains("Restart the Termux Bridge") })
+        assertTrue(off.any { it.contains("Sniffer and ADB stay off") })
+        assertEquals("45s", SafeModeLogic.fmtElapsed(45_000))
+        assertEquals("2m 5s", SafeModeLogic.fmtElapsed(125_000))
+        assertEquals("1h 2m", SafeModeLogic.fmtElapsed(3_720_000))
+        assertTrue(SafeModeLogic.shouldSuggest("known network", 1))
+        assertTrue(SafeModeLogic.shouldSuggest("NEW gateway", 0))
+        assertFalse(SafeModeLogic.shouldSuggest("known network", 0))
+        for (id in listOf("safe.mode", "safe.checklist", "safe.exit")) {
+            assertTrue("missing help topic $id", Help.topic(id) != null)
+        }
     }
 }

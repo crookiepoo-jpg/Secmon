@@ -108,3 +108,23 @@ class VaultPruneCmd(private val ctx: Context) : Command {
         return CommandResult("Removed ${Vault.prune(d, "snapshot") + Vault.prune(d, "crash")} items older than $d days.")
     }
 }
+
+/** `safemode on|off|status` - one-tap lockdown for a threatening environment. Turning it on stops the Bridge, so the reply may be the last one until it is turned off in the app. */
+class SafeModeCmd(private val ctx: Context) : Command {
+    override val name = "safemode"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        val sm = com.example.secmon.core.SafeMode
+        return when (a.positional.firstOrNull()?.lowercase()) {
+            "on" -> {
+                sm.enable(ctx)
+                CommandResult("Safe Mode ON. Bridge stopping, ADB 5555 closing, scanning paused, snapshot taken. Turn it off in the app (hold-to-confirm).")
+            }
+            "off" -> {
+                sm.disable(ctx, restore = "norestore" !in a.flags)
+                CommandResult("Safe Mode off." + if ("norestore" in a.flags) " Prior state not restored." else " Prior Bridge/scanning/DND restored where they were on.")
+            }
+            else -> CommandResult(sm.statusText())
+        }
+    }
+}

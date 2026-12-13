@@ -39,7 +39,7 @@ Only these, and only for the feature named:
 | Destination | When | What is sent |
 |---|---|---|
 | `api.github.com` (this repo's releases) | App start / manual refresh | A plain "latest release" request. No identifiers beyond the network request itself. |
-| Map tile servers (ArcGIS, USGS; Google only if you add your own key) | Map screen open | Tile coordinates for the area on screen, which reveals roughly where you are looking. Tiles are cached on the phone. |
+| Map tile servers (ArcGIS, USGS; Google only if you add your own key) | Map screen open | Tile coordinates for the area on screen, which reveals roughly where you are looking. Hybrid also fetches Esri reference label tiles (street/place names) for the same area. Tiles are cached on the phone; Google tiles are memory-only. |
 | OpenStreetMap Overpass mirrors | Place context on the map | A query for features near the current position. |
 | GitHub issue page | Only when you tap "send report" after a crash | Opens a prefilled issue in your browser; nothing is sent until you submit it. Review the log text first. |
 | Your LAN | LAN scan, ADB tools | Probes to devices on your own network, and ADB sessions you pair yourself. |

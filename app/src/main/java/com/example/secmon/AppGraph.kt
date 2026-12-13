@@ -64,7 +64,7 @@ object AppGraph {
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseBundleCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseSearchCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseCloseCmd()))
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultStatusCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultListCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultSearchCmd(ctx)))
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultVerifyCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultExportCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultImportCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultSnapshotCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultPruneCmd(ctx)))
-            register(com.example.secmon.cli.Safe(SelfTestCmd(ctx))); register(com.example.secmon.cli.Safe(CrashCmd()))
+            register(com.example.secmon.cli.Safe(SelfTestCmd(ctx))); register(com.example.secmon.cli.Safe(CrashCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.SafeModeCmd(ctx)))
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")
         IntegrityChecker(ctx).run().filter { it.value }.forEach { (k, _) ->
@@ -87,6 +87,7 @@ object AppGraph {
             }
         }
         audit()
+        com.example.secmon.core.SafeMode.attach(ctx)
         SelfHealer.start(ctx)
         UpdateChannel.check(ctx)
     }
@@ -135,6 +136,19 @@ object AppGraph {
         }
         LocationTracker.hold(appCtx, "scan", on)
         scanOn.value = on
+    }
+
+    /** Pause scanning without an Activity (Safe Mode / restart re-assert). NFC reader mode needs an Activity, so it just stays as-is. */
+    fun pauseScan() {
+        runCatching { scanner.stop() }
+        LocationTracker.hold(appCtx, "scan", false)
+        scanOn.value = false
+    }
+
+    fun resumeScan() {
+        runCatching { scanner.start() }
+        LocationTracker.hold(appCtx, "scan", true)
+        scanOn.value = true
     }
 
     fun setBridge(on: Boolean) {

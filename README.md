@@ -14,11 +14,19 @@ data handling: [`PRIVACY.md`](PRIVACY.md) and [`SECURITY.md`](SECURITY.md)
 - **Home** — security score (0–100) with the reasons it lost points, live threat/LAN/active
   counts, current-network card, quick actions and recent activity. First run explains the
   score and why Wireless needs location permission.
+- **Safe Mode** — big visible Home button (plus Quick Settings tile and `safemode` CLI): one-tap
+  lockdown for a threatening environment. Snapshots the Vault, logs a case note, stops the Bridge,
+  closes ADB 5555, stops the sniffer, pauses scanning, Do Not Disturb if allowed, and walks a live
+  checklist for airplane mode/Wi-Fi/Bluetooth/NFC/location. Persists across restarts; exit is
+  hold-to-confirm with optional restore. Not Android's diagnostic Safe Mode.
 - **Radar / Network map** — animated radar of LAN, Wi-Fi and Bluetooth sources; approved
   devices on the inner ring, review/flagged outside. Approvals persist and approved items
   stop costing score, even when they later look risky (the flag stays visible).
-- **Map** — Wi-Fi, BLE and cell sources on one metre grid over OpenStreetMap/ArcGIS/USGS
-  tiles (cached on the phone), with a BLE close-in tracker (warmer/colder, walk trail).
+- **Map** — Google-Maps-style hybrid satellite/street view (Esri labels over imagery, no key;
+  Streets/Satellite/Dark/USGS/Google-with-your-key/Off in the layers picker), 100 ft to 6-block
+  range presets, OpenStreetMap street/building/place names, cameras, traffic signals and bus stops,
+  Wi-Fi/BLE/cell sources, heading cone and compass, coordinates + plus code + nearest street,
+  and the BLE close-in tracker (warmer/colder, walk trail).
 - **Timeline** — every connection by day, approve/end/block, and hash-chained evidence export.
 - **Console** — the same command layer Termux uses (`sec integrity check`, `sec lan scan`,
   `sec vault list`, …), with tier gating and an audit log.

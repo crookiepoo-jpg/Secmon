@@ -1,6 +1,11 @@
 package com.example.secmon.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -45,6 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -69,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import com.example.secmon.AppGraph
 import com.example.secmon.core.fmtTime
 import com.example.secmon.geo.Geo
+import com.example.secmon.geo.Heading
+import com.example.secmon.geo.MapLabels
 import com.example.secmon.geo.LocationTracker
 import com.example.secmon.geo.OsmFetcher
 import com.example.secmon.geo.PlaceContext
@@ -93,6 +105,8 @@ private val C_CAM = Color(0xFFEF4444)
 private val C_POI = Color(0xFF94A3B8)
 private val C_WATER = Color(0xFF38BDF8)
 private val C_PARK = Color(0xFF22C55E)
+private val C_SIGNAL = Color(0xFFFFB454)
+private val C_TRANSIT = Color(0xFF4DA3FF)
 
 private val radiusOptions = listOf(30 to "100ft", 100 to "1", 200 to "2", 300 to "3", 400 to "4", 500 to "5", 600 to "6")
 
@@ -102,10 +116,14 @@ private class Pick(
 )
 private class Hit(val at: Offset, val obj: Any)
 
+/** A name worth drawing on the map. priority: lower draws first when labels compete for space. */
+private class MapLabel(val text: String, val kind: String, val lat: Double, val lon: Double, val priority: Int)
+
 private class MapLayers(
     val bld: Path, val roadMajor: Path, val roadMinor: Path, val trail: Path,
     val water: Path, val stream: Path, val park: Path, val power: Path, val rail: Path,
-    val points: List<OsmFetcher.Feature>, val nBld: Int, val nRoad: Int, val nCam: Int, val nTower: Int
+    val points: List<OsmFetcher.Feature>, val labels: List<MapLabel>,
+    val nBld: Int, val nRoad: Int, val nCam: Int, val nTower: Int, val nPoi: Int
 )
 
 private val MAJOR = setOf("motorway", "trunk", "primary", "secondary", "motorway_link", "trunk_link", "primary_link", "secondary_link")
@@ -117,7 +135,21 @@ private fun buildLayers(d: OsmFetcher.MapData): MapLayers {
     val bld = Path(); val major = Path(); val minor = Path(); val trail = Path()
     val water = Path(); val stream = Path(); val park = Path(); val power = Path(); val rail = Path()
     val pts = ArrayList<OsmFetcher.Feature>()
-    var nb = 0; var nr = 0; var nc = 0; var nt = 0
+    val labels = ArrayList<MapLabel>()
+    val seenLabel = HashSet<String>()
+    var nb = 0; var nr = 0; var nc = 0; var nt = 0; var np = 0
+    fun centre(g: DoubleArray): Pair<Double, Double> {
+        val n = g.size / 2
+        var la = 0.0; var lo = 0.0
+        for (i in 0 until n) { la += g[2 * i]; lo += g[2 * i + 1] }
+        return (la / n) to (lo / n)
+    }
+    fun label(text: String, kind: String, g: DoubleArray, priority: Int) {
+        val t = text.trim()
+        if (t.isEmpty() || !seenLabel.add(kind + "|" + t.lowercase())) return
+        val c = centre(g)
+        labels.add(MapLabel(t, kind, c.first, c.second, priority))
+    }
     fun add(p: Path, g: DoubleArray, close: Boolean) {
         val n = g.size / 2
         for (i in 0 until n) {
@@ -128,25 +160,30 @@ private fun buildLayers(d: OsmFetcher.MapData): MapLayers {
         if (close) p.close()
     }
     for (f in d.features) when (f.kind) {
-        "BUILDING" -> { add(bld, f.pts, true); nb++ }
+        "BUILDING" -> {
+            add(bld, f.pts, true); nb++
+            // Named buildings and street addresses were fetched but never shown before.
+            label(f.name.ifEmpty { f.addr }, "BUILDING", f.pts, 5)
+        }
         "ROAD" -> {
             nr++
             when (f.sub) {
-                in MAJOR -> add(major, f.pts, false)
-                in TRAIL -> add(trail, f.pts, false)
-                else -> add(minor, f.pts, false)
+                in MAJOR -> { add(major, f.pts, false); label(f.name, "ROAD_MAJOR", f.pts, 1) }
+                in TRAIL -> { add(trail, f.pts, false); label(f.name, "TRAIL", f.pts, 6) }
+                else -> { add(minor, f.pts, false); label(f.name, "ROAD_MINOR", f.pts, 3) }
             }
         }
-        "WATER" -> add(water, f.pts, true)
-        "STREAM" -> add(stream, f.pts, false)
-        "PARK" -> add(park, f.pts, true)
+        "WATER" -> { add(water, f.pts, true); label(f.name, "WATER", f.pts, 2) }
+        "STREAM" -> { add(stream, f.pts, false); label(f.name, "WATER", f.pts, 4) }
+        "PARK" -> { add(park, f.pts, true); label(f.name, "PARK", f.pts, 2) }
         "POWER" -> add(power, f.pts, false)
-        "RAIL" -> add(rail, f.pts, false)
+        "RAIL" -> { add(rail, f.pts, false); label(f.name, "RAIL", f.pts, 4) }
         "CAMERA" -> { pts.add(f); nc++ }
         "TOWER" -> { pts.add(f); nt++ }
-        else -> pts.add(f)
+        else -> { pts.add(f); np++ }
     }
-    return MapLayers(bld, major, minor, trail, water, stream, park, power, rail, pts, nb, nr, nc, nt)
+    labels.sortBy { it.priority }
+    return MapLayers(bld, major, minor, trail, water, stream, park, power, rail, pts, labels, nb, nr, nc, nt, np)
 }
 
 private fun kindColor(k: String) = when (k) {
@@ -228,6 +265,15 @@ private fun DrawScope.txt(p: android.graphics.Paint, s: String, x: Float, y: Flo
     drawContext.canvas.nativeCanvas.drawText(s, x, y, p)
 }
 
+/** Label text with a dark halo so names stay readable over satellite imagery. */
+private fun DrawScope.haloTxt(p: android.graphics.Paint, s: String, x: Float, y: Float, argb: Int, size: Float) {
+    p.style = android.graphics.Paint.Style.STROKE
+    p.strokeWidth = 3f * density
+    txt(p, s, x, y, Color.Black.copy(alpha = 0.75f).toArgb(), size)
+    p.style = android.graphics.Paint.Style.FILL
+    txt(p, s, x, y, argb, size)
+}
+
 private fun DrawScope.marker(kind: String, c: Offset, r: Float, col: Color, ring: Color?) {
     val sw = 2.dp.toPx()
     when (kind) {
@@ -266,6 +312,18 @@ private fun DrawScope.marker(kind: String, c: Offset, r: Float, col: Color, ring
             drawRect(col, Offset(c.x - r, c.y - r), Size(r * 2f, r * 2f), style = Stroke(width = sw))
             drawCircle(col, r * 0.4f, c)
         }
+        "SIGNAL" -> {
+            val p = Path()
+            p.moveTo(c.x, c.y - r * 1.2f); p.lineTo(c.x + r * 1.2f, c.y); p.lineTo(c.x, c.y + r * 1.2f); p.lineTo(c.x - r * 1.2f, c.y); p.close()
+            drawPath(p, col.copy(alpha = 0.3f))
+            drawPath(p, col, style = Stroke(width = sw, join = StrokeJoin.Round))
+            drawCircle(col, r * 0.3f, c)
+        }
+        "TRANSIT" -> {
+            drawRoundRect(col.copy(alpha = 0.3f), Offset(c.x - r, c.y - r * 1.2f), Size(r * 2f, r * 2.4f), androidx.compose.ui.geometry.CornerRadius(r * 0.5f, r * 0.5f))
+            drawRoundRect(col, Offset(c.x - r, c.y - r * 1.2f), Size(r * 2f, r * 2.4f), androidx.compose.ui.geometry.CornerRadius(r * 0.5f, r * 0.5f), style = Stroke(width = sw))
+            drawCircle(col, r * 0.3f, Offset(c.x, c.y - r * 0.4f))
+        }
         else -> drawCircle(col, r * 0.6f, c)
     }
     if (ring != null) drawCircle(ring, r * 2.3f, c, style = Stroke(width = 1.5.dp.toPx()))
@@ -287,27 +345,39 @@ private fun DrawScope.drawTiles(p: TileLayer.Provider, fx: LocationTracker.Fix, 
         if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 80 || z <= 3) break
         z--
     }
-    for (ty in y0..y1) for (tx in x0..x1) {
-        val bmp = TileLayer.get(p, z, tx, ty) ?: continue
+    fun tileRect(tx: Int, ty: Int): Pair<IntOffset, IntSize> {
         val left = cx + ((TileLayer.lonOf(tx.toDouble(), z) - fx.lon) * mLonF * ppm).toFloat()
         val right = cx + ((TileLayer.lonOf(tx + 1.0, z) - fx.lon) * mLonF * ppm).toFloat()
         val top = cy - ((TileLayer.latOf(ty.toDouble(), z) - fx.lat) * 110540.0 * ppm).toFloat()
         val bottom = cy - ((TileLayer.latOf(ty + 1.0, z) - fx.lat) * 110540.0 * ppm).toFloat()
-        drawImage(
-            bmp,
-            srcOffset = IntOffset.Zero, srcSize = IntSize(bmp.width, bmp.height),
-            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-            dstSize = IntSize((right - left).roundToInt() + 1, (bottom - top).roundToInt() + 1)
-        )
+        return IntOffset(left.roundToInt(), top.roundToInt()) to
+            IntSize((right - left).roundToInt() + 1, (bottom - top).roundToInt() + 1)
+    }
+    for (ty in y0..y1) for (tx in x0..x1) {
+        val bmp = TileLayer.get(p, z, tx, ty) ?: continue
+        val (off, sz) = tileRect(tx, ty)
+        drawImage(bmp, srcOffset = IntOffset.Zero, srcSize = IntSize(bmp.width, bmp.height), dstOffset = off, dstSize = sz)
     }
     if (p.dim > 0f) drawRect(Color.Black.copy(alpha = p.dim), Offset.Zero, Size(w, h))
+    // Reference overlays (street names, boundaries) go over the dim so labels stay readable: true hybrid.
+    for (o in p.overlays) {
+        val oz = minOf(z, o.maxZoom)
+        if (oz != z) continue
+        for (ty in y0..y1) for (tx in x0..x1) {
+            val bmp = TileLayer.getOverlay(p, o, oz, tx, ty) ?: continue
+            val (off, sz) = tileRect(tx, ty)
+            drawImage(bmp, srcOffset = IntOffset.Zero, srcSize = IntSize(bmp.width, bmp.height), dstOffset = off, dstSize = sz)
+        }
+    }
 }
 
+/** Floating card chrome: big radius, soft shadow, translucent graphite - modern map-app style. */
 @Composable
 private fun Glass(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
     Box(
-        modifier.clip(RoundedCornerShape(12.dp)).background(Mx.Panel.copy(alpha = 0.86f))
-            .border(1.dp, Mx.Line, RoundedCornerShape(12.dp))
+        modifier.shadow(10.dp, shape).clip(shape).background(Mx.Panel.copy(alpha = 0.92f))
+            .border(1.dp, Mx.Line.copy(alpha = 0.7f), shape)
     ) { content() }
 }
 
@@ -326,12 +396,13 @@ private fun Chip(text: String, color: Color, on: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.clip(shape).background(if (on) color.copy(alpha = 0.2f) else Color.Transparent)
             .border(1.dp, if (on) color else Mx.Line, shape).helpClick(com.example.secmon.core.Help.keyFor(text)) { onClick() }
-            .heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+            .semantics { role = Role.Button; selected = on }
+            .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(if (on) color else Mx.Dim.copy(alpha = 0.5f)))
         Spacer(Modifier.width(6.dp))
-        Text(text, fontSize = 11.sp, color = if (on) color else Mx.Dim)
+        Text(text, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) color else Mx.Dim)
     }
 }
 
@@ -370,10 +441,11 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
     }
     val f = o as OsmFetcher.Feature
     lines.add("${f.kind.lowercase()}: ${f.sub}")
+    if (f.addr.isNotEmpty()) lines.add("address: ${f.addr}")
     if (f.info.isNotEmpty()) lines.add(f.info)
     if (fx != null && f.pts.size >= 2) lines.add("${Geo.dist(fx.lat, fx.lon, f.pts[0], f.pts[1]).roundToInt()} m ${Geo.dir(fx.lat, fx.lon, f.pts[0], f.pts[1])} of you")
     lines.add("source: OpenStreetMap")
-    return Pick(f.name.ifEmpty { f.sub }, if (f.kind == "CAMERA") C_CAM else if (f.kind == "TOWER") C_CELL else C_POI, lines)
+    return Pick(f.name.ifEmpty { f.sub }, when (f.kind) { "CAMERA" -> C_CAM; "TOWER" -> C_CELL; "SIGNAL" -> C_SIGNAL; "TRANSIT" -> C_TRANSIT; else -> C_POI }, lines)
 }
 
 @Composable
@@ -395,7 +467,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var legendOn by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
-    var layers by remember { mutableStateOf(setOf("WIFI", "BLE", "CELL", "CAM", "BLD", "ROAD", "HEAT", "POI")) }
+    var layers by remember { mutableStateOf(setOf("WIFI", "BLE", "CELL", "CAM", "BLD", "ROAD", "HEAT", "POI", "LBL")) }
     var sel by remember { mutableStateOf<Pick?>(null) }
     val trk by BleTracker.state.collectAsState()
     var note by remember { mutableStateOf("") }
@@ -404,6 +476,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var live by remember { mutableStateOf<List<Sightings.Live>>(emptyList()) }
     val lastPpm = remember { FloatArray(1) { 1f } }
     val baseMap by TileLayer.base.collectAsState()
+    val heading by Heading.deg.collectAsState()
     val tileVer by TileLayer.version.collectAsState()
 
     val hits = remember { ArrayList<Hit>() }
@@ -469,7 +542,17 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
 
     androidx.compose.runtime.DisposableEffect(Unit) {
         LocationTracker.hold(ctx.applicationContext, "map", true)
-        onDispose { LocationTracker.hold(ctx.applicationContext, "map", false) }
+        Heading.start(ctx)
+        onDispose {
+            LocationTracker.hold(ctx.applicationContext, "map", false)
+            Heading.stop()
+        }
+    }
+
+    // Nearest street / named place for the info card, from data already downloaded.
+    val placeLines = remember(data, fix?.lat?.let { (it * 2000).roundToInt() }, fix?.lon?.let { (it * 2000).roundToInt() }) {
+        val d = data; val f = fix
+        if (d == null || f == null) emptyList() else PlaceContext.lines(d, f.lat, f.lon, null)
     }
 
     fun toggle(k: String) { layers = if (k in layers) layers - k else layers + k }
@@ -587,6 +670,46 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 }
             }
 
+            // place / road / building names, decluttered in screen space, zoom-gated
+            val labelBoxes = ArrayList<FloatArray>()
+            fun labelFree(x: Float, y: Float, wPx: Float): Boolean {
+                for (b in labelBoxes) {
+                    if (x < b[2] && x + wPx > b[0] && y - 14.dp.toPx() < b[3] && y + 4.dp.toPx() > b[1]) return false
+                }
+                labelBoxes.add(floatArrayOf(x, y - 14.dp.toPx(), x + wPx, y + 4.dp.toPx()))
+                return true
+            }
+            if ("LBL" in layers && ld != null) {
+                val eff = MapLabels.effRadius(radiusM, zoom)
+                for (lab in ld.labels) {
+                    val show = when (lab.kind) {
+                        "ROAD_MAJOR" -> MapLabels.roadNames(eff) && "ROAD" in layers
+                        "ROAD_MINOR" -> MapLabels.minorRoadNames(eff) && "ROAD" in layers
+                        "TRAIL" -> MapLabels.buildingNames(eff) && "ROAD" in layers
+                        "BUILDING" -> MapLabels.buildingNames(eff) && "BLD" in layers
+                        "WATER", "PARK" -> MapLabels.areaNames(eff)
+                        "RAIL" -> MapLabels.roadNames(eff) && "ROAD" in layers
+                        else -> false
+                    }
+                    if (!show) continue
+                    val lp = Offset(px(lab.lon), py(lab.lat))
+                    if (!vis(lp)) continue
+                    val t = lab.text.take(26)
+                    val sizeSp = if (lab.priority <= 2) 11f else 10f
+                    textPaint.textSize = sizeSp * density
+                    val tw = textPaint.measureText(t)
+                    val lx = lp.x - tw / 2f
+                    if (!labelFree(lx, lp.y, tw)) continue
+                    val col = when (lab.kind) {
+                        "WATER" -> C_WATER
+                        "PARK" -> C_PARK
+                        "BUILDING" -> Mx.Dim
+                        else -> Mx.Text
+                    }
+                    haloTxt(textPaint, t, lx, lp.y, col.copy(alpha = 0.92f).toArgb(), sizeSp)
+                }
+            }
+
             // range rings, one per block
             val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
             val nRings = (rM / step).roundToInt().coerceAtLeast(1)
@@ -624,13 +747,19 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 if (!isCam && !isTower && "POI" !in layers) continue
                 val p = Offset(px(f.pts[1]), py(f.pts[0]))
                 if (!vis(p)) continue
-                val col = if (isCam) C_CAM else if (isTower) C_CELL else C_POI
-                val r = if (isCam || isTower) 6.dp.toPx() else 3.dp.toPx()
-                marker(if (isCam) "CAMERA" else if (isTower) "TOWER" else "POI", p, r, col, null)
-                if (isCam || isTower || zoom >= 2f) {
-                    val t = f.name.ifEmpty { f.sub }
-                    if (t.isNotEmpty() && (isCam || isTower || zoom >= 2.5f)) {
-                        txt(textPaint, t.take(18), p.x + r + 4f, p.y + 4f, col.copy(alpha = 0.9f).toArgb(), 10f)
+                val col = when (f.kind) {
+                    "CAMERA" -> C_CAM; "TOWER" -> C_CELL; "SIGNAL" -> C_SIGNAL; "TRANSIT" -> C_TRANSIT; else -> C_POI
+                }
+                val r = if (isCam || isTower) 6.dp.toPx() else if (f.kind == "SIGNAL" || f.kind == "TRANSIT") 5.dp.toPx() else 3.5.dp.toPx()
+                marker(f.kind, p, r, col, null)
+                if ("LBL" in layers && (isCam || isTower || MapLabels.placeNames(MapLabels.effRadius(radiusM, zoom)))) {
+                    val t = f.name.ifEmpty { if (isCam || isTower) f.sub else "" }.take(22)
+                    if (t.isNotEmpty()) {
+                        textPaint.textSize = 10f * density
+                        val tw = textPaint.measureText(t)
+                        if (labelFree(p.x + r + 4f, p.y + 4f, tw)) {
+                            haloTxt(textPaint, t, p.x + r + 4f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 10f)
+                        }
                     }
                 }
                 if (isCam || isTower || "POI" in layers) hits.add(Hit(p, f))
@@ -706,7 +835,19 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 }
             }
 
-            // you: accuracy, ripple, dot
+            // you: heading cone (device compass, else GPS course), accuracy, ripple, dot
+            val hdg = heading ?: fx.bearingDeg.takeIf { it >= 0f }
+            if (hdg != null) {
+                val coneR = 44.dp.toPx()
+                drawArc(
+                    Brush.radialGradient(
+                        listOf(Mx.Phosphor.copy(alpha = 0.35f), Mx.Phosphor.copy(alpha = 0f)),
+                        center = you, radius = coneR
+                    ),
+                    startAngle = hdg - 90f - 28f, sweepAngle = 56f, useCenter = true,
+                    topLeft = Offset(cx - coneR, cy - coneR), size = Size(coneR * 2f, coneR * 2f)
+                )
+            }
             val acc = (fx.acc * ppm).coerceAtLeast(8f)
             drawCircle(Mx.Phosphor.copy(alpha = 0.08f), acc, you)
             drawCircle(Mx.Phosphor.copy(alpha = 0.25f), acc, you, style = Stroke(width = 1.dp.toPx()))
@@ -723,49 +864,60 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             drawLine(Mx.Phosphor, Offset(bx, by - 5.dp.toPx()), Offset(bx, by + 5.dp.toPx()), 2.dp.toPx())
             drawLine(Mx.Phosphor, Offset(bx + m * ppm, by - 5.dp.toPx()), Offset(bx + m * ppm, by + 5.dp.toPx()), 2.dp.toPx())
             txt(textPaint, if (radiusM < 100) "${m.toInt()} m / ${(m * 3.28f).roundToInt()} ft" else "${m.toInt()} m", bx, by - 10.dp.toPx(), Mx.Phosphor.toArgb(), 10f)
-            txt(textPaint, "N ^", w - 40.dp.toPx(), topPx + 28.dp.toPx(), Mx.Phosphor.toArgb(), 11f)
+            // compass rose: north stays up (map is north-up); needle shows where the phone points
+            val roseC = Offset(w - 34.dp.toPx(), topPx + 34.dp.toPx())
+            drawCircle(Mx.Panel.copy(alpha = 0.85f), 22.dp.toPx(), roseC)
+            drawCircle(Mx.Line, 22.dp.toPx(), roseC, style = Stroke(width = 1.dp.toPx()))
+            val needle = Path().apply {
+                moveTo(roseC.x, roseC.y - 16.dp.toPx()); lineTo(roseC.x + 5.dp.toPx(), roseC.y + 4.dp.toPx())
+                lineTo(roseC.x - 5.dp.toPx(), roseC.y + 4.dp.toPx()); close()
+            }
+            drawPath(needle, C_CAM)
+            haloTxt(textPaint, "N", roseC.x - 4.dp.toPx(), roseC.y + 16.dp.toPx(), Mx.Text.toArgb(), 10f)
+            if (hdg != null) {
+                val a = Math.toRadians(hdg.toDouble())
+                val tip = Offset(roseC.x + (18.dp.toPx() * sin(a)).toFloat(), roseC.y - (18.dp.toPx() * cos(a)).toFloat())
+                drawLine(Mx.Phosphor, roseC, tip, 2.5.dp.toPx(), StrokeCap.Round)
+                drawCircle(Mx.Phosphor, 3.dp.toPx(), tip)
+            }
         }
 
-        // top panel
+        // top floating info card (modern map style): title, base + range, pill range presets
         Column(
-            Modifier.onSizeChanged { topPx = it.height.toFloat() }.fillMaxWidth().statusBarsPadding().padding(10.dp),
+            Modifier.onSizeChanged { topPx = it.height.toFloat() }.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Glass(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(help = "back", onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("<", color = Mx.Dim, fontSize = 12.sp)
+                        TextButton(help = "back", onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
+                            Text("<", color = Mx.Dim, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        Text("> MAP_", color = Mx.Phosphor, fontSize = 16.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-                        TextButton(help = "map.key", onClick = { legendOn = !legendOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("[key]", color = Mx.Dim, fontSize = 12.sp)
+                        Column(Modifier.weight(1f)) {
+                            Text("Map", color = Mx.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            val rangeLab = radiusOptions.firstOrNull { it.first == radiusM }?.second ?: "$radiusM"
+                            Text(
+                                "${baseMap.label} · ${if (radiusM < 100) "100 ft" else "$rangeLab block${if (rangeLab == "1") "" else "s"}"} (${Geo.fmtDist(radiusM.toDouble())})",
+                                color = Mx.Dim, fontSize = 12.sp, maxLines = 1
+                            )
                         }
                         TextButton(help = "map.sync", onClick = {
                             forceNext = true; attempts = 0; reload++; com.example.secmon.AppGraph.refreshAll(); note = "Refreshing all layers..."
-                        }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text(if (loading) "[...]" else "[sync]", color = Mx.Phosphor, fontSize = 12.sp)
-                        }
-                        TextButton(help = "map.list", onClick = { listOn = !listOn; if (listOn) live = Sightings.live() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("[list ${shownEsts.size}]", color = if (listOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp)
-                        }
-                        TextButton(help = "map.layers", onClick = { layersOn = !layersOn }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("[layers]", color = if (layersOn) Mx.Phosphor else Mx.Dim, fontSize = 12.sp)
+                        }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)) {
+                            Text(if (loading) "Syncing…" else "Sync", color = Mx.Phosphor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 6.dp)
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 2.dp)
                     ) {
-                        Text("range", color = Mx.Dim, fontSize = 11.sp)
-                        Spacer(Modifier.width(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for ((mt, lab) in radiusOptions) Chip(lab, Mx.Phosphor, radiusM == mt) {
-                                radiusM = mt; zoom = 1f; pan = Offset.Zero
+                            for ((mt, lab) in radiusOptions) {
+                                Chip(if (mt < 100) lab else "$lab blk", Mx.Phosphor, radiusM == mt) {
+                                    radiusM = mt; zoom = 1f; pan = Offset.Zero
+                                }
                             }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text("blocks", color = Mx.Dim, fontSize = 11.sp)
                         if (zoom != 1f || pan != Offset.Zero) {
                             Spacer(Modifier.width(8.dp))
                             Chip("Center", Mx.Amber, true) { pan = Offset.Zero; zoom = 1f; sel = null }
@@ -773,22 +925,83 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                     }
                 }
             }
-            if (layersOn) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip("Base: ${baseMap.label}", Mx.Phosphor, baseMap.id != "none") {
-                    val opts = TileLayer.available()
-                    val i = opts.indexOfFirst { it.id == baseMap.id }
-                    TileLayer.setBase(opts[(i + 1) % opts.size].id)
+            AnimatedVisibility(
+                visible = layersOn,
+                enter = fadeIn() + slideInVertically { -it / 3 },
+                exit = fadeOut() + slideOutVertically { -it / 3 }
+            ) {
+                Glass(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Map type", color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(help = "close", onClick = { layersOn = false }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+                                Text("Done", color = Mx.Phosphor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        // Google-style base-map picker: every provider, key requirement shown up front
+                        for (prov in TileLayer.providers) {
+                            val usable = !prov.needsKey || TileLayer.googleKey().isNotEmpty()
+                            val selected = baseMap.id == prov.id
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) Mx.Phosphor.copy(alpha = 0.14f) else Mx.Surface2.copy(alpha = 0.55f))
+                                    .border(1.dp, if (selected) Mx.Phosphor else Mx.Line.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                    .semantics { role = Role.Button; this.selected = selected; contentDescription = "Base map ${prov.label}" }
+                                    .then(if (usable) Modifier.helpClick("map.basemap") { TileLayer.setBase(prov.id) } else Modifier)
+                                    .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier.size(12.dp).clip(CircleShape)
+                                        .background(if (selected) Mx.Phosphor else Mx.Dim.copy(alpha = 0.45f))
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(prov.label, color = if (usable) Mx.Text else Mx.Dim, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        if (usable) prov.desc else prov.desc + " Set one with: map key <KEY>",
+                                        color = Mx.Dim, fontSize = 11.sp
+                                    )
+                                }
+                                if (prov.needsKey) Pill("key", Mx.Amber)
+                            }
+                        }
+                        Text("Overlays", color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip("Wi-Fi $nWifi", C_WIFI, "WIFI" in layers) { toggle("WIFI") }
+                            Chip("BLE $nBle", C_BLE, "BLE" in layers) { toggle("BLE") }
+                            Chip("Cell $nCell", C_CELL, "CELL" in layers) { toggle("CELL") }
+                            Chip("Cameras ${ld?.nCam ?: 0}", C_CAM, "CAM" in layers) { toggle("CAM") }
+                            Chip("Places ${ld?.nPoi ?: 0}", C_POI, "POI" in layers) { toggle("POI") }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip("Labels", Mx.Text, "LBL" in layers) { toggle("LBL") }
+                            Chip("Buildings ${ld?.nBld ?: 0}", Mx.Dim, "BLD" in layers) { toggle("BLD") }
+                            Chip("Roads ${ld?.nRoad ?: 0}", Mx.Phosphor, "ROAD" in layers) { toggle("ROAD") }
+                            Chip("Heat", Mx.Amber, "HEAT" in layers) { toggle("HEAT") }
+                            Chip(if (dots) "Dots" else "Icons", Mx.Phosphor, true) { dots = !dots }
+                        }
+                    }
                 }
-                Chip("Wi-Fi $nWifi", C_WIFI, "WIFI" in layers) { toggle("WIFI") }
-                Chip("BLE $nBle", C_BLE, "BLE" in layers) { toggle("BLE") }
-                Chip("Cell $nCell", C_CELL, "CELL" in layers) { toggle("CELL") }
-                Chip("Cameras ${ld?.nCam ?: 0}", C_CAM, "CAM" in layers) { toggle("CAM") }
-                Chip("Buildings ${ld?.nBld ?: 0}", Mx.Dim, "BLD" in layers) { toggle("BLD") }
-                Chip("Roads ${ld?.nRoad ?: 0}", Mx.Phosphor, "ROAD" in layers) { toggle("ROAD") }
-                Chip("Heat", Mx.Amber, "HEAT" in layers) { toggle("HEAT") }
-                Chip(if (dots) "Dots" else "Icons", Mx.Phosphor, true) { dots = !dots }
-                Chip("Places", C_POI, "POI" in layers) { toggle("POI") }
             }
+        }
+
+        // right-edge floating buttons, clear of the canvas centre and the bottom sheet
+        Column(
+            Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            MapFab("layers", "Map layers and base map picker", active = layersOn, help = "map.layers") { layersOn = !layersOn }
+            MapFab("list", "List of signal sources", active = listOn, help = "map.list") {
+                listOn = !listOn; if (listOn) live = Sightings.live()
+            }
+            MapFab("compass", "Legend and compass key", active = legendOn, help = "map.key") { legendOn = !legendOn }
+            MapFab("target", "Recenter map on me", help = "map.center") { pan = Offset.Zero; zoom = 1f; sel = null }
         }
 
         // bottom panel
@@ -804,6 +1017,9 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         LegendRow(C_BLE, "Bluetooth LE device")
                         LegendRow(C_CELL, "Cell signal or tower")
                         LegendRow(C_CAM, "Camera (OpenStreetMap), or a red pulse = flagged")
+                        LegendRow(C_SIGNAL, "Traffic signal (OpenStreetMap)")
+                        LegendRow(C_TRANSIT, "Bus stop (OpenStreetMap)")
+                        LegendRow(Mx.Phosphor, "Mint cone = where the phone points; accuracy circle around you")
                         LegendRow(Blue, "Blue ring = approved by you")
                         Text("Faint circle = estimated error. Dot fades as the error grows. Positions of signals are estimates from where you heard them.", color = Mx.Dim, fontSize = 11.sp)
                     }
@@ -837,9 +1053,20 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                     )
                 }
             }
+            AnimatedVisibility(
+                visible = sel != null,
+                enter = fadeIn() + slideInVertically { it / 3 },
+                exit = fadeOut() + slideOutVertically { it / 3 }
+            ) {
             sel?.let { p ->
                 Glass(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        // bottom-sheet drag handle
+                        Box(
+                            Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp)
+                                .clip(RoundedCornerShape(50)).background(Mx.Dim.copy(alpha = 0.55f))
+                        )
+                        Spacer(Modifier.size(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(p.color))
                             Spacer(Modifier.width(8.dp))
@@ -866,20 +1093,41 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                     }
                 }
             }
+            }
             if (trk == null) Glass(Modifier.fillMaxWidth()) {
                 val src = data?.source ?: "no map yet"
-                val gps = fix?.let { "GPS +/- ${it.acc.roundToInt()} m" } ?: "waiting for location"
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text("$gps | $src | ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} rd", color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val f = fix
+                    if (f != null) {
+                        Text(
+                            "${Geo.fmtCoord(f.lat, f.lon)}  ·  ${Geo.plusCode(f.lat, f.lon)}",
+                            color = Mx.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1
+                        )
+                        val bits = ArrayList<String>()
+                        bits.add("GPS ±${f.acc.roundToInt()} m (${f.provider})")
+                        heading?.let { bits.add("heading ${it.roundToInt()}° ${Geo.compass(it.toDouble())}") }
+                            ?: f.bearingDeg.takeIf { it >= 0f }?.let { bits.add("course ${it.roundToInt()}° ${Geo.compass(it.toDouble())}") }
+                        if (f.speedMps >= 0.5f) bits.add(String.format(java.util.Locale.US, "%.1f mph", f.speedMps * 2.23694f))
+                        if (!f.altM.isNaN()) bits.add("alt ${f.altM.roundToInt()} m")
+                        bits.add("zoom ${String.format(java.util.Locale.US, "%.1f", zoom)}x")
+                        Text(bits.joinToString("  ·  "), color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
+                        for (line in placeLines.take(2)) {
+                            Text(line, color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
+                        }
+                        Text(Geo.fmtDms(f.lat, f.lon), color = Mx.Dim.copy(alpha = 0.8f), fontSize = 10.sp, maxLines = 1)
+                    } else {
+                        Text("Waiting for location…", color = Mx.Dim, fontSize = 12.sp)
+                    }
+                    Text("$src | ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} rd ${ld?.nCam ?: 0} cam ${ld?.nPoi ?: 0} places", color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
                     fix?.let {
-                        if (it.acc > 25f) Text("GPS +/- ${it.acc.roundToInt()} m is too weak to place sources (needs 25 m or better). Move near a window or outside. Sources still show in [list].", color = Mx.Amber, fontSize = 11.sp)
+                        if (it.acc > 25f) Text("GPS ±${it.acc.roundToInt()} m is too weak to place sources (needs 25 m or better). Move near a window or outside. Sources still show in the list.", color = Mx.Amber, fontSize = 11.sp)
                     }
                     if (data != null && (ld?.nBld ?: 0) == 0) {
-                        Text("No buildings in the map data. Tap [sync] to download again.", color = Mx.Dim, fontSize = 11.sp)
+                        Text("No buildings in the map data. Tap Sync to download again.", color = Mx.Dim, fontSize = 11.sp)
                     }
-                    err?.let { Text("map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 11.sp) }
+                    err?.let { Text("Map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 11.sp) }
                     if (ests.any { !it.located && it.kind == "WIFI" }) {
-                        Text("Unplaced sources: walk 10 m+ around them. See [list].", color = Mx.Dim, fontSize = 11.sp)
+                        Text("Unplaced sources: walk 10 m+ around them. See the list button.", color = Mx.Dim, fontSize = 11.sp)
                     }
                     if (note.isNotEmpty()) Text(note, color = Mx.Phosphor, fontSize = 11.sp)
                 }
@@ -887,12 +1135,32 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
         }
 
         if (fix == null) {
+            val hasPerm = LocationTracker.hasPermission(ctx)
+            val svcOn = LocationTracker.servicesOn(ctx)
             Glass(Modifier.align(Alignment.Center).padding(24.dp)) {
-                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Waiting for your location", color = Mx.Phosphor, fontSize = 14.sp)
-                    Text("Turn on location and allow it for SecMon.", color = Mx.Dim, fontSize = 11.sp)
-                    TextButton(help = "map.allow", onClick = { onRequestPermissions(); LocationTracker.start(ctx) }) {
-                        Text("[allow location]", color = Mx.Phosphor, fontSize = 13.sp)
+                Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ProIcon("map", Mx.Phosphor, 36.dp)
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        when {
+                            !hasPerm -> "Location permission needed"
+                            !svcOn -> "Location is turned off"
+                            else -> "Waiting for your location"
+                        },
+                        color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        when {
+                            !hasPerm -> "The street map, Wi-Fi names and signal placement all need precise location. Nothing is uploaded; tiles and street data are fetched for the area around you."
+                            !svcOn -> "Turn on Location in Android quick settings, then come back. The map will centre on you automatically."
+                            else -> "Listening for a GPS fix. Near a window or outside is fastest; the street map loads as soon as you are placed."
+                        },
+                        color = Mx.Dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                    if (!hasPerm) {
+                        ProButton("Allow location", onClick = { onRequestPermissions(); LocationTracker.start(ctx) }, help = "map.allow")
+                    } else {
+                        ProButton("Retry", onClick = { LocationTracker.restart(ctx) }, help = "map.allow")
                     }
                 }
             }

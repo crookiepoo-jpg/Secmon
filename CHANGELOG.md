@@ -1,5 +1,15 @@
 # SecMon changelog
 
+## 0.45
+Street map is back, modernized:
+- Hybrid by default: fresh installs (and new phones) open on satellite imagery with street and place labels over it, Esri tiles, no key needed. A saved base-map choice is still respected, including Off.
+- Map-type picker in the Google Maps style: floating info card, round layer/list/compass/recenter buttons on the right edge, bottom sheet for tapped places and sources, pill range chips (100 ft, 1-6 blocks). Picker lists Hybrid, Streets, Satellite, Dark gray, USGS, Google hybrid/roads (your key, memory-only tiles) and Off, with what each is and whether it needs a key.
+- Names on the map: street, building (and address), park, water, rail and place names from the OpenStreetMap data already downloaded, decluttered and zoom-gated so they stay readable over imagery. Traffic signals and bus stops get their own markers.
+- Geospatial readout: coordinates, plus code, degrees/minutes/seconds, GPS accuracy and provider, heading with a compass rose and facing cone at your dot, speed and altitude when available, nearest street and named places, current range and zoom.
+- No-location states explain themselves: permission needed, location services off, or waiting for a fix, each with the next tap.
+- Tests: plus-code, compass, coordinate and label-threshold logic covered.
+- Safe Mode: a big always-visible button on Home (plus Quick Settings tile and `safemode on|off|status` CLI) for entering a threatening environment. One tap snapshots the Vault, logs a case note with time/place, stops the Bridge, closes ADB 5555, stops the sniffer, pauses scanning and enables Do Not Disturb if allowed; a live checklist guides airplane mode/Wi-Fi/Bluetooth/NFC/location, which Android will not let apps flip silently. State persists across restarts with an ongoing notification; exit is hold-to-confirm with optional restore of prior Bridge/scanning/DND. Suggested automatically on new/open networks or live flagged sources.
+
 ## 0.44
 Polish pass: the finish competing security apps have, without changing how SecMon works.
 - Vault import: the missing half of export. Home > Vault > Import file (system picker) or Import Download/SecMon brings plain files back in, re-encrypted under this phone's key, kind guessed from the name, duplicates skipped. CLI: `vault import` / `vault import <path>`. This is the phone-to-phone path: export on the old phone, copy to Download/SecMon on the new one, import.

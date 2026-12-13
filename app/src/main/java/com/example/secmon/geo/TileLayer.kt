@@ -22,35 +22,64 @@ import java.util.concurrent.Executors
  * Google tiles (Map Tiles API) need your own API key and are kept in memory only, as Google's terms require.
  */
 object TileLayer {
+    /** A transparent reference layer drawn over a base (street names and boundaries on satellite). */
+    class Overlay(val id: String, val url: String, val maxZoom: Int)
+
     class Provider(
         val id: String, val label: String, val url: String, val attr: String,
-        val maxZoom: Int, val disk: Boolean, val dim: Float, val needsKey: Boolean = false, val gType: String? = null
+        val maxZoom: Int, val disk: Boolean, val dim: Float, val needsKey: Boolean = false, val gType: String? = null,
+        val desc: String = "", val overlays: List<Overlay> = emptyList()
     )
 
+    private val esriImagery =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+    private val esriLabels = listOf(
+        Overlay(
+            "esri-roads",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", 19
+        ),
+        Overlay(
+            "esri-places",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", 19
+        )
+    )
+
+    // Hybrid first: it is the fresh-install default, the Google-Maps-style satellite + labels view, no key needed.
     val providers = listOf(
-        Provider("none", "Off", "", "", 0, false, 0f),
         Provider(
-            "esri", "Satellite",
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-            "Imagery (c) Esri, Maxar, Earthstar Geographics", 19, true, 0.35f
-        ),
-        Provider(
-            "usgs", "USGS imagery",
-            "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
-            "USGS The National Map (US only)", 18, true, 0.35f
-        ),
-        Provider(
-            "edark", "Dark gray",
-            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 16, true, 0f
+            "hybrid", "Hybrid", esriImagery,
+            "Imagery (c) Esri, Maxar, Earthstar Geographics; labels Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+            19, true, 0.25f, desc = "Satellite with street and place labels. No key needed.", overlays = esriLabels
         ),
         Provider(
             "estreet", "Streets",
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 19, true, 0.45f
+            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 19, true, 0.45f,
+            desc = "Classic street map with road names and addresses."
         ),
-        Provider("gsat", "Google hybrid", "", "Imagery and map data (c) Google", 20, false, 0.3f, true, "satellite"),
-        Provider("groad", "Google roads", "", "Map data (c) Google", 20, false, 0.2f, true, "roadmap")
+        Provider(
+            "esri", "Satellite", esriImagery,
+            "Imagery (c) Esri, Maxar, Earthstar Geographics", 19, true, 0.35f,
+            desc = "Aerial photos only, no labels."
+        ),
+        Provider(
+            "edark", "Dark gray",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 16, true, 0f,
+            desc = "Muted dark basemap; signals stand out."
+        ),
+        Provider(
+            "usgs", "USGS imagery",
+            "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+            "USGS The National Map (US only)", 18, true, 0.35f,
+            desc = "US government aerial imagery, often sharper in rural areas."
+        ),
+        Provider("gsat", "Google hybrid", "", "Imagery and map data (c) Google", 20, false, 0.3f, true, "satellite",
+            desc = "Google satellite + labels. Needs your own Google API key; tiles stay in memory only."),
+        Provider("groad", "Google roads", "", "Map data (c) Google", 20, false, 0.2f, true, "roadmap",
+            desc = "Google street map. Needs your own Google API key; tiles stay in memory only."),
+        Provider("none", "Off", "", "", 0, false, 0f,
+            desc = "No photo or street tiles; OpenStreetMap lines and signals only.")
     )
 
     val base = MutableStateFlow(providers[0])
@@ -74,9 +103,16 @@ object TileLayer {
         cacheRoot = File(ctx.applicationContext.cacheDir, "tiles").apply { mkdirs() }
         // CARTO tiles now need a key and returned watermarked images: drop them and move the choice to Esri dark gray
         cacheRoot?.listFiles()?.filter { it.name.startsWith("carto_") }?.forEach { it.delete() }
-        val saved = p.getString("base", "none")
-        val id = if (saved == "carto") "edark" else saved
-        base.value = providers.firstOrNull { it.id == id && (!it.needsKey || googleKey().isNotEmpty()) } ?: providers[0]
+        // No saved choice yet (fresh install or new phone): start on Hybrid so the street map is just there.
+        // A saved choice is always respected, including an explicit Off.
+        val saved = p.getString("base", null)
+        val id = when (saved) {
+            null -> "hybrid"
+            "carto" -> "edark"
+            else -> saved
+        }
+        base.value = providers.firstOrNull { it.id == id && (!it.needsKey || googleKey().isNotEmpty()) }
+            ?: providers.first { it.id == "hybrid" }
         pruneDisk()
     }
 
@@ -85,14 +121,14 @@ object TileLayer {
     fun setKey(key: String) {
         prefs?.edit()?.putString("google_key", key.trim())?.apply()
         sessions.clear()
-        if (key.isBlank() && base.value.needsKey) setBase("none")
+        if (key.isBlank() && base.value.needsKey) setBase("hybrid")
         DebugLog.d("tiles", if (key.isBlank()) "google key cleared" else "google key saved")
     }
 
     fun available(): List<Provider> = providers.filter { !it.needsKey || googleKey().isNotEmpty() }
 
     fun setBase(id: String): Provider {
-        val p = available().firstOrNull { it.id == id } ?: providers[0]
+        val p = available().firstOrNull { it.id == id } ?: providers.first { it.id == "hybrid" }
         base.value = p
         prefs?.edit()?.putString("base", p.id)?.apply()
         version.value = version.value + 1
@@ -101,7 +137,7 @@ object TileLayer {
 
     fun status(): String =
         "base: ${base.value.label} (${base.value.id})\nGoogle key: ${if (googleKey().isEmpty()) "not set" else "set"}\n" +
-            "choices: " + available().joinToString { it.id }
+            "choices: " + providers.joinToString { it.id + if (it.needsKey && googleKey().isEmpty()) " (needs key)" else "" }
 
     // ---- tile math (web mercator) ----
     fun lonOf(x: Double, z: Int) = x / (1 shl z) * 360.0 - 180.0
@@ -117,22 +153,27 @@ object TileLayer {
 
     // ---- loading ----
     /** Returns the tile if it is in memory, otherwise starts loading it and returns null. */
-    fun get(p: Provider, z: Int, x: Int, y: Int): ImageBitmap? {
-        val key = "${p.id}/$z/$x/$y"
+    fun get(p: Provider, z: Int, x: Int, y: Int): ImageBitmap? = getTile(p.id, p, null, z, x, y)
+
+    /** Same as get(), for a provider's transparent reference overlay (labels over satellite). */
+    fun getOverlay(p: Provider, o: Overlay, z: Int, x: Int, y: Int): ImageBitmap? = getTile(o.id, p, o, z, x, y)
+
+    private fun getTile(cacheId: String, p: Provider, o: Overlay?, z: Int, x: Int, y: Int): ImageBitmap? {
+        val key = "$cacheId/$z/$x/$y"
         synchronized(mem) { mem[key] }?.let { return it }
         val failed = failedAt[key]
         if (failed != null && System.currentTimeMillis() - failed < 30_000L) return null
         if (!pending.add(key)) return null
         pool.execute {
             try {
-                val bmp = load(p, z, x, y)
+                val bmp = load(cacheId, p, o, z, x, y)
                 synchronized(mem) { mem[key] = bmp }
                 failedAt.remove(key)
                 main.removeCallbacks(tick)
                 main.postDelayed(tick, 120L)
             } catch (e: Exception) {
                 failedAt[key] = System.currentTimeMillis()
-                DebugLog.w("tiles", "${p.id} $z/$x/$y: ${e.message}")
+                DebugLog.w("tiles", "$cacheId $z/$x/$y: ${e.message}")
             } finally {
                 pending.remove(key)
             }
@@ -143,19 +184,20 @@ object TileLayer {
     private fun decode(bytes: ByteArray): ImageBitmap =
         (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw java.io.IOException("bad image")).asImageBitmap()
 
-    private fun load(p: Provider, z: Int, x: Int, y: Int): ImageBitmap {
-        val file = if (p.disk) File(cacheRoot, "${p.id}_${z}_${x}_$y.img") else null
+    private fun load(cacheId: String, p: Provider, o: Overlay?, z: Int, x: Int, y: Int): ImageBitmap {
+        val file = if (p.disk) File(cacheRoot, "${cacheId}_${z}_${x}_$y.img") else null
         if (file != null && file.exists() && System.currentTimeMillis() - file.lastModified() < 30L * 24 * 3600 * 1000) {
             runCatching { return decode(file.readBytes()) }
             file.delete()
         }
-        val bytes = download(urlFor(p, z, x, y), p)
+        val bytes = download(urlFor(p, o, z, x, y), p)
         PerfAudit.count("tiles.fetched")
         if (file != null) runCatching { file.writeBytes(bytes) }
         return decode(bytes)
     }
 
-    private fun urlFor(p: Provider, z: Int, x: Int, y: Int): String {
+    private fun urlFor(p: Provider, o: Overlay?, z: Int, x: Int, y: Int): String {
+        if (o != null) return o.url.replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y")
         if (p.needsKey) {
             val s = session(p)
             return "https://tile.googleapis.com/v1/2dtiles/$z/$x/$y?session=$s&key=${googleKey()}"

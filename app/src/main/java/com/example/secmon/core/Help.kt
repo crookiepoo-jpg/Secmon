@@ -185,7 +185,7 @@ object Help {
             "Topics live in core/Help.kt and are also served by the CLI.",
             listOf("help", "help <topic>"), "0.28"),
         t("nav.sniffer", "Home", "[sniffer]", "Opens the packet capture screen.", "SnifferScreen reads PacketStore, filled by the local VPN service.", listOf("sniff status"), "0.7"),
-        t("nav.map", "Home", "[map]", "Opens the signal map.", "MapScreen draws OpenStreetMap data, optional photo tiles and your Wi-Fi, BLE and cell sources on one metre grid.", listOf("scan status", "map base <id>"), "0.13"),
+        t("nav.map", "Home", "[map]", "Opens the signal map: hybrid satellite/street view from 100 ft to 6 blocks, with your Wi-Fi, BLE and cell sources over it.", "MapScreen draws OpenStreetMap data and Esri/USGS/Google tiles on one metre grid, with heading, coordinates and place context.", listOf("scan status", "map base <id>"), "0.13", "0.45: hybrid default, labels, compass"),
         t("conn.row", "Home", "Connection card",
             "One item SecMon noticed. Tap for details and actions.",
             "Backed by SessionManager. The id is a short random string.",
@@ -216,6 +216,11 @@ object Help {
         t("sniff.app", "Sniffer", "App row", "Traffic for one app. Tap to filter the packets to it.", "App name comes from the uid owner of each connection.", listOf("sniff apps"), "0.10"),
         t("sniff.packet", "Sniffer", "Packet row", "One packet. Tap to see the decoded headers and a hex dump.", "Parsed from the raw IPv4 frame: IP, TCP/UDP, then DNS/TLS/HTTP summaries.", listOf("(pcap export to inspect in Wireshark)"), "0.7"),
 
+        // ---------------- Safe Mode ----------------
+        t("safe.mode", "Home", "Safe Mode button", "One-tap lockdown for entering a potentially threatening environment. Takes a Vault snapshot and case note first, then stops the Termux Bridge, closes classic ADB 5555, stops the sniffer, pauses wireless scanning and turns on Do Not Disturb if allowed. Not Android's diagnostic Safe Mode.", "SafeMode state persists across restarts; a notification and Quick Settings tile show it is on. Exit is hold-to-confirm in the sheet.", listOf("safemode on", "safemode status", "safemode off"), "0.45"),
+        t("safe.checklist", "Home", "Safe Mode checklist", "Radios Android will not let an app flip silently: airplane mode, Wi-Fi, Bluetooth, NFC, location and Do Not Disturb access. Each row shows the live state and jumps to the right settings screen.", "Settings panels/intents; state read from WifiManager, Bluetooth/NFC adapters, Settings.Global and NotificationManager.", listOf("safemode status"), "0.45"),
+        t("safe.exit", "Home", "Exit Safe Mode", "Hold the red button for about 1.5 seconds so it cannot be tapped off by accident or by someone grabbing the phone. Restore-prior puts back the Bridge, scanning and Do Not Disturb settings that were on before; sniffer and ADB stay off until you restart them.", "SafeMode.disable with the remembered prior state.", listOf("safemode off", "safemode off --norestore"), "0.45"),
+
         // ---------------- Map ----------------
         t("map.key", "Map", "[key]", "Shows what the colours and rings mean.", "Static legend.", listOf("(none)"), "0.13"),
         t("map.sync", "Map", "[sync]",
@@ -226,7 +231,10 @@ object Help {
             "Lists every source heard in the last 10 minutes with signal, distance and age, even when it cannot be placed yet. Tap one to see details and centre it.",
             "Sightings.live() keeps the latest reading per source regardless of GPS quality. Distance for unplaced sources is only a range from signal strength.",
             listOf("scan status"), "0.21"),
-        t("map.layers", "Map", "[layers]", "Shows or hides the row of layer chips (base map, Wi-Fi, BLE, cell, cameras, buildings, roads, heat, dots, places).", "UI only.", listOf("map base <id>"), "0.21"),
+        t("map.layers", "Map", "Layers button", "Opens the map-type picker and overlay switches: Hybrid, Streets, Satellite, Dark, USGS, Google (with your key) or Off, plus Wi-Fi, BLE, cell, cameras, places, labels, buildings, roads and heat.", "TileLayer providers; choice is remembered. Fresh installs start on Hybrid.", listOf("map base <id>", "map base hybrid"), "0.21", "0.45: Google-style picker sheet, hybrid default"),
+        t("map.basemap", "Map", "Map type", "The picture under everything. Hybrid is satellite photos with street and place labels drawn over them, no key needed. Google types need your own Google API key and their tiles are kept in memory only.", "Esri/USGS tiles cached on the phone; Google via Map Tiles API session.", listOf("map base <id>", "map key <KEY>"), "0.45"),
+        t("map.labels", "Map", "Labels", "Street, building, park, water and place names from OpenStreetMap, decluttered so they do not overlap. More names appear as you zoom in or pick a smaller range.", "Names already in the Overpass download; drawn with a halo over imagery.", listOf("(none)"), "0.45"),
+        t("map.compass", "Map", "Compass and heading cone", "The mint cone at your dot points where the phone is facing; the rose at top right shows north (map is always north-up) and a mint needle for your heading. Coordinates, plus code and nearest street are in the card at the bottom.", "Rotation-vector sensor, falling back to GPS course while moving.", listOf("(none)"), "0.45"),
         t("map.geojson", "Map", "[geojson]", "Saves every estimated source as a GeoJSON file in Downloads (opens in QGIS or geojson.io).", "Sightings.exportGeoJson writes a FeatureCollection with kind, id, dBm, error and method.", listOf("(in-app only)"), "0.13"),
         t("map.allow", "Map", "[allow location]", "Asks Android for location permission, which the map and scans need.", "ACCESS_FINE_LOCATION.", listOf("(Android permission dialog)"), "0.13"),
         t("map.sourcerow", "Map", "Source row", "One signal source. Tap for details; placed sources also centre and zoom the map.", "Joins Sightings.live() with the placement estimate.", listOf("scan status"), "0.21"),
