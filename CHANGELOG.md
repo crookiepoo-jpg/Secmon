@@ -1,5 +1,13 @@
 # SecMon changelog
 
+## 0.46
+Tactical map: street + building overlay fixed and made the centre of the map.
+- Root causes fixed: a pre-0.45 saved base-map "Off" no longer silently defeats the Hybrid street default (migrated once, explicit Off still respected after); OpenStreetMap downloads now try the main Overpass server first (the fast mirrors were returning error pages), use a leaner buildings/roads-first query with places merged separately, longer timeouts, and multipolygon building relations; building footprints are filled and outlined to read over satellite/streets instead of a faint tint; approximate location permission now places the map; USGS imagery capped at its real max zoom.
+- A blank map explains itself: status readout shows base map, tiles loaded/failed with the last error, OpenStreetMap source and building/road/camera/place counts, GPS state, and a warning when the base map is Off.
+- Tactical focus 100 ft to 2 blocks (default 2, remembered; larger ranges remain), pinch zoom plus explicit + / - buttons, pan, recenter, heading-up/north-up toggle.
+- Every signal on the map: Wi-Fi, BLE, cell and LAN devices plus cameras/towers/places. Placed sources show bearing/range labels, uncertainty rings, flagged/approved state and NEW markers; unplaced sources sit as tappable markers on their range ring (direction unknown, honestly labelled) and LAN devices on the outer ring. Tap anything for its detail sheet.
+- Intelligence-grade readout, restrained by design: position, MGRS grid reference, plus code, heading, accuracy, nearest street, signal summary with flagged/new counts, data-source health. Subtle coordinate grid with lat/lon ticks and bearing sectors; muted symbology with a strict legend; layer presets All / Threats / Infrastructure; layers and radius persist across restarts.
+
 ## 0.45
 Street map is back, modernized:
 - Hybrid by default: fresh installs (and new phones) open on satellite imagery with street and place labels over it, Esri tiles, no key needed. A saved base-map choice is still respected, including Off.

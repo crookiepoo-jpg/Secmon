@@ -80,7 +80,9 @@ import com.example.secmon.AppGraph
 import com.example.secmon.core.fmtTime
 import com.example.secmon.geo.Geo
 import com.example.secmon.geo.Heading
+import com.example.secmon.geo.MapDefaults
 import com.example.secmon.geo.MapLabels
+import com.example.secmon.geo.Mgrs
 import com.example.secmon.geo.LocationTracker
 import com.example.secmon.geo.OsmFetcher
 import com.example.secmon.geo.PlaceContext
@@ -98,15 +100,19 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val C_WIFI = Color(0xFF22D3EE)
-private val C_BLE = Color(0xFFA78BFA)
-private val C_CELL = Color(0xFFFFB000)
-private val C_CAM = Color(0xFFEF4444)
-private val C_POI = Color(0xFF94A3B8)
-private val C_WATER = Color(0xFF38BDF8)
-private val C_PARK = Color(0xFF22C55E)
-private val C_SIGNAL = Color(0xFFFFB454)
-private val C_TRANSIT = Color(0xFF4DA3FF)
+// Restrained ISR palette: desaturated signal colours, amber/red reserved for warning/threat.
+private val C_WIFI = Color(0xFF5FB8C9)
+private val C_BLE = Color(0xFF9A8AC2)
+private val C_CELL = Color(0xFFC9A44C)
+private val C_CAM = Color(0xFFD9534F)
+private val C_POI = Color(0xFF8A97A5)
+private val C_WATER = Color(0xFF4E7FA0)
+private val C_PARK = Color(0xFF4E7D5A)
+private val C_SIGNAL = Color(0xFFC98A4C)
+private val C_TRANSIT = Color(0xFF5B84B8)
+private val C_LAN = Color(0xFF7FA88F)
+private val C_BLD_FILL = Color(0xFFE8E4D8)
+private val C_BLD_LINE = Color(0xFFF2EEE2)
 
 private val radiusOptions = listOf(30 to "100ft", 100 to "1", 200 to "2", 300 to "3", 400 to "4", 500 to "5", 600 to "6")
 
@@ -439,6 +445,14 @@ private fun pickFor(o: Any, fx: LocationTracker.Fix?, conns: List<com.example.se
             roughLat = if (o.located) o.lat else null, roughLon = if (o.located) o.lon else null
         )
     }
+    if (o is com.example.secmon.model.Connection) {
+        lines.add("LAN device (position unknown: on your network, not placed on the map)")
+        lines.add("status: ${o.state.label()}${if (o.approved) " (approved)" else ""}")
+        o.flagReason?.let { lines.add("! $it") }
+        for ((k, v) in o.details) lines.add("$k: $v")
+        lines.add("last seen ${fmtTime(o.lastSeen)}")
+        return Pick(o.peer, if (o.flagged) C_CAM else C_LAN, lines, "LAN|" + o.id)
+    }
     val f = o as OsmFetcher.Feature
     lines.add("${f.kind.lowercase()}: ${f.sub}")
     if (f.addr.isNotEmpty()) lines.add("address: ${f.addr}")
@@ -455,7 +469,8 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     val ver by Sightings.version.collectAsState()
     val conns by AppGraph.sessions.connections.collectAsState()
 
-    var radiusM by remember { mutableStateOf(300) }
+    val mapPrefs = remember { ctx.getSharedPreferences("map", android.content.Context.MODE_PRIVATE) }
+    var radiusM by remember { mutableStateOf(MapDefaults.resolveRadius(mapPrefs.getInt("radius", 200))) }
     var data by remember { mutableStateOf<OsmFetcher.MapData?>(null) }
     var loading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -467,7 +482,8 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     var legendOn by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
-    var layers by remember { mutableStateOf(setOf("WIFI", "BLE", "CELL", "CAM", "BLD", "ROAD", "HEAT", "POI", "LBL")) }
+    var layers by remember { mutableStateOf(MapDefaults.decodeLayers(mapPrefs.getString("layers", null))) }
+    var headingUp by remember { mutableStateOf(mapPrefs.getBoolean("heading_up", false)) }
     var sel by remember { mutableStateOf<Pick?>(null) }
     val trk by BleTracker.state.collectAsState()
     var note by remember { mutableStateOf("") }
@@ -478,6 +494,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
     val baseMap by TileLayer.base.collectAsState()
     val heading by Heading.deg.collectAsState()
     val tileVer by TileLayer.version.collectAsState()
+    val tileStats by TileLayer.stats.collectAsState()
 
     val hits = remember { ArrayList<Hit>() }
     val fixState = androidx.compose.runtime.rememberUpdatedState(fix)
@@ -494,7 +511,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
         forceNext = false
         loading = true
         err = null
-        val r = withContext(Dispatchers.IO) { runCatching { OsmFetcher.fetch(ctx, f.lat, f.lon, max(radiusM, 150), force) } }
+        val r = withContext(Dispatchers.IO) { runCatching { OsmFetcher.fetch(ctx, f.lat, f.lon, max(radiusM + 100, 250), force) } }
         r.onSuccess { data = it; attempts = 0 }.onFailure {
             err = it.message ?: "map download failed"
             attempts += 1
@@ -555,7 +572,11 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
         if (d == null || f == null) emptyList() else PlaceContext.lines(d, f.lat, f.lon, null)
     }
 
-    fun toggle(k: String) { layers = if (k in layers) layers - k else layers + k }
+    fun setLayers(next: Set<String>) {
+        layers = next
+        mapPrefs.edit().putString("layers", MapDefaults.encodeLayers(next)).apply()
+    }
+    fun toggle(k: String) = setLayers(if (k in layers) layers - k else layers + k)
 
     fun pickRow(r: SrcRow) {
         val e = r.est
@@ -625,6 +646,19 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             fun px(lon: Double) = cx + ((lon - fx.lon) * mLonF * ppm).toFloat()
             fun py(lat: Double) = cy - ((lat - fx.lat) * 110540.0 * ppm).toFloat()
             fun vis(o: Offset) = o.x > -40f && o.x < w + 40f && o.y > -40f && o.y < h + 40f
+            // Heading-up: rotate the whole map plane around you; taps are mapped back through the same rotation.
+            val hdgNow = heading ?: fx.bearingDeg.takeIf { it >= 0f }
+            val rotDeg = if (headingUp && hdgNow != null) -hdgNow else 0f
+            fun hitPt(o: Offset): Offset {
+                if (rotDeg == 0f) return o
+                val a = Math.toRadians(rotDeg.toDouble())
+                val dx = o.x - cx; val dy = o.y - cy
+                return Offset(cx + (dx * cos(a) - dy * sin(a)).toFloat(), cy + (dx * sin(a) + dy * cos(a)).toFloat())
+            }
+            if (rotDeg != 0f) {
+                drawContext.canvas.nativeCanvas.save()
+                drawContext.canvas.nativeCanvas.rotate(rotDeg, cx, cy)
+            }
 
             // photo or street tiles underneath everything
             if (tileVer >= 0 && baseMap.id != "none") {
@@ -632,12 +666,34 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 txt(textPaint, baseMap.attr, 12.dp.toPx(), topPx + freeH - 6.dp.toPx(), Color.White.copy(alpha = 0.85f).toArgb(), 9f)
             }
 
-            // block grid
-            for (k in -20..20) {
-                val gx = cx + k * step * ppm
-                val gy = cy + k * step * ppm
-                if (gx in 0f..w) drawLine(Mx.Line.copy(alpha = 0.3f), Offset(gx, 0f), Offset(gx, h), 1f)
-                if (gy in 0f..h) drawLine(Mx.Line.copy(alpha = 0.3f), Offset(0f, gy), Offset(w, gy), 1f)
+            // Tactical grid: subtle lines, coordinate ticks on the edges, cardinal sector lines.
+            if ("GRID" in layers) {
+                for (k in -20..20) {
+                    val gx = cx + k * step * ppm
+                    val gy = cy + k * step * ppm
+                    if (gx in 0f..w) {
+                        drawLine(Mx.Line.copy(alpha = if (k == 0) 0.45f else 0.22f), Offset(gx, 0f), Offset(gx, h), 1f)
+                        if (k != 0 && step * ppm > 46.dp.toPx()) {
+                            val lonTick = fx.lon + (k * step) / mLonF
+                            haloTxt(textPaint, String.format(java.util.Locale.US, "%.4f", lonTick), gx + 3f, topPx + 12.dp.toPx(), Mx.Dim.copy(alpha = 0.85f).toArgb(), 8f)
+                        }
+                    }
+                    if (gy in 0f..h) {
+                        drawLine(Mx.Line.copy(alpha = if (k == 0) 0.45f else 0.22f), Offset(0f, gy), Offset(w, gy), 1f)
+                        if (k != 0 && step * ppm > 46.dp.toPx()) {
+                            val latTick = fx.lat - (k * step) / 110540.0
+                            haloTxt(textPaint, String.format(java.util.Locale.US, "%.4f", latTick), 6.dp.toPx(), gy - 3f, Mx.Dim.copy(alpha = 0.85f).toArgb(), 8f)
+                        }
+                    }
+                }
+                // bearing sectors every 45 degrees, labelled at the outer ring
+                val sectorR = rM * ppm
+                for (b in 0 until 8) {
+                    val a = Math.toRadians(b * 45.0)
+                    val end = Offset(cx + (sectorR * sin(a)).toFloat(), cy - (sectorR * cos(a)).toFloat())
+                    drawLine(Mx.Line.copy(alpha = 0.28f), you, end, 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 8f)))
+                    haloTxt(textPaint, Geo.compass(b * 45.0), end.x - 8.dp.toPx(), end.y + 4.dp.toPx(), Mx.Dim.toArgb(), 9f)
+                }
             }
 
             // map data, drawn in metre space for speed
@@ -652,15 +708,17 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                     drawPath(ld.water, C_WATER.copy(alpha = 0.22f))
                     drawPath(ld.stream, C_WATER.copy(alpha = 0.5f), style = Stroke(width = 2.dp.toPx() * u))
                     if ("BLD" in layers) {
-                        drawPath(ld.bld, Mx.Phosphor.copy(alpha = 0.08f))
-                        drawPath(ld.bld, Mx.Dim.copy(alpha = 0.6f), style = Stroke(width = 1.dp.toPx() * u))
+                        // Footprints must read over satellite/streets: warm fill, near-white outline, dark casing.
+                        drawPath(ld.bld, C_BLD_FILL.copy(alpha = 0.20f))
+                        drawPath(ld.bld, Color.Black.copy(alpha = 0.55f), style = Stroke(width = 2.2.dp.toPx() * u, join = StrokeJoin.Round))
+                        drawPath(ld.bld, C_BLD_LINE.copy(alpha = 0.92f), style = Stroke(width = 1.2.dp.toPx() * u, join = StrokeJoin.Round))
                     }
                     if ("ROAD" in layers) {
                         val cap = StrokeCap.Round
                         val jn = StrokeJoin.Round
                         drawPath(ld.trail, Mx.Dim.copy(alpha = 0.4f), style = Stroke(width = 1.dp.toPx() * u, cap = cap, join = jn))
-                        drawPath(ld.roadMinor, Mx.Dim.copy(alpha = 0.7f), style = Stroke(width = 2.2.dp.toPx() * u, cap = cap, join = jn))
-                        drawPath(ld.roadMajor, Mx.Phosphor.copy(alpha = 0.6f), style = Stroke(width = 4.dp.toPx() * u, cap = cap, join = jn))
+                        drawPath(ld.roadMinor, Color(0xFFD8DDE2).copy(alpha = 0.75f), style = Stroke(width = 2.2.dp.toPx() * u, cap = cap, join = jn))
+                        drawPath(ld.roadMajor, Color(0xFFF0E6C8).copy(alpha = 0.85f), style = Stroke(width = 4.dp.toPx() * u, cap = cap, join = jn))
                         drawPath(ld.rail, C_POI.copy(alpha = 0.7f), style = Stroke(width = 2.dp.toPx() * u))
                     }
                     drawPath(
@@ -762,16 +820,24 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         }
                     }
                 }
-                if (isCam || isTower || "POI" in layers) hits.add(Hit(p, f))
+                if (isCam || isTower || "POI" in layers) hits.add(Hit(hitPt(p), f))
             }
 
             // heard signals
+            val unplacedIndex = HashMap<String, Int>()
             for (e in shownEsts) {
                 val col = kindColor(e.kind)
                 if (!e.located) {
-                    // not enough readings to place it: a faint ring around you showing distance only
-                    if (System.currentTimeMillis() - e.last > 90_000) continue
-                    drawCircle(col.copy(alpha = 0.3f), e.spreadM.toFloat() * ppm, you, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                    // Direction unknown, distance estimated: ring at that range plus a marker on the
+                    // ring (spread along the top arc) so every heard signal is visible and tappable.
+                    if (System.currentTimeMillis() - e.last > 600_000) continue
+                    val rr = (e.spreadM.toFloat() * ppm).coerceAtMost(rM * ppm)
+                    drawCircle(col.copy(alpha = 0.22f), rr, you, style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                    val idx = unplacedIndex.getOrPut(e.kind + "|" + e.id) { unplacedIndex.size }
+                    val ang = Math.toRadians(-160.0 + (idx % 24) * 13.0)
+                    val mp = Offset(cx + (rr * sin(ang)).toFloat(), cy - (rr * cos(ang)).toFloat())
+                    marker(e.kind, mp, 5.dp.toPx(), col.copy(alpha = 0.85f), if (e.flag) C_CAM else null)
+                    hits.add(Hit(hitPt(mp), e))
                     continue
                 }
                 val p = Offset(px(e.lon), py(e.lat))
@@ -796,9 +862,33 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 } else {
                     marker(e.kind, p, r, col, ring)
                 }
-                if (zoom >= 1.6f) txt(textPaint, "${if (e.kind == "WIFI") "Wi-Fi" else if (e.kind == "BLE") "BLE" else "Cell"} ${e.label.take(12)} +/-${e.spreadM.roundToInt()}m", p.x + r * 1.6f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 10f)
+                if ("LBL" in layers && (zoom >= 1.4f || radiusM <= 200)) {
+                    val dM = Geo.dist(fx.lat, fx.lon, e.lat, e.lon)
+                    val brg = Geo.bearing(fx.lat, fx.lon, e.lat, e.lon).roundToInt()
+                    val isNew = System.currentTimeMillis() - e.first < 600_000L
+                    val t = "${e.label.take(14)} ${dM.roundToInt()}m/${(dM * 3.28).roundToInt()}ft ${brg}°" + if (isNew) " NEW" else ""
+                    textPaint.textSize = 9.5f * density
+                    val tw = textPaint.measureText(t)
+                    if (labelFree(p.x + r + 5f, p.y + 4f, tw)) {
+                        haloTxt(textPaint, t, p.x + r + 5f, p.y + 4f, col.copy(alpha = 0.95f).toArgb(), 9.5f)
+                    }
+                }
                 if (sel?.id == e.kind + "|" + e.id) drawCircle(Color.White, 14.dp.toPx(), p, style = Stroke(width = 2.dp.toPx()))
-                hits.add(Hit(p, e))
+                hits.add(Hit(hitPt(p), e))
+            }
+
+            // LAN devices: no position exists, so they sit on the outer ring (bottom arc), tappable.
+            if ("LAN" in layers) {
+                val lan = conns.filter { it.source == com.example.secmon.model.Source.LAN && it.endedAt == null }
+                lan.take(24).forEachIndexed { i, c ->
+                    val ang = Math.toRadians(115.0 + i * 11.0)
+                    val rr = rM * ppm * 0.97f
+                    val mp = Offset(cx + (rr * sin(ang)).toFloat(), cy - (rr * cos(ang)).toFloat())
+                    drawRect((if (c.flagged) C_CAM else C_LAN).copy(alpha = 0.9f), Offset(mp.x - 4.dp.toPx(), mp.y - 4.dp.toPx()), Size(8.dp.toPx(), 8.dp.toPx()))
+                    if (c.approved) drawCircle(Blue, 8.dp.toPx(), mp, style = Stroke(width = 1.5.dp.toPx()))
+                    hits.add(Hit(hitPt(mp), c))
+                }
+                if (lan.isNotEmpty()) haloTxt(textPaint, "LAN ${lan.size} (ring = unplaced)", cx - 52.dp.toPx(), cy + rM * ppm - 6.dp.toPx(), C_LAN.toArgb(), 9f)
             }
 
             // BLE tracker: walk trail coloured by signal, best fix with its error ring, and the suggested waypoint
@@ -854,6 +944,8 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
             drawCircle(Mx.Phosphor.copy(alpha = (1f - pulse) * 0.5f), (8f + 36f * pulse).dp.toPx(), you, style = Stroke(width = 2.dp.toPx()))
             drawCircle(Color.Black, 8.dp.toPx(), you)
             drawCircle(Mx.Phosphor, 6.dp.toPx(), you)
+
+            if (rotDeg != 0f) drawContext.canvas.nativeCanvas.restore()
 
             // scale bar
             val opts = listOf(5f, 10f, 25f, 50f, 100f, 200f, 500f)
@@ -914,7 +1006,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for ((mt, lab) in radiusOptions) {
                                 Chip(if (mt < 100) lab else "$lab blk", Mx.Phosphor, radiusM == mt) {
-                                    radiusM = mt; zoom = 1f; pan = Offset.Zero
+                                    radiusM = mt; mapPrefs.edit().putInt("radius", mt).apply(); zoom = 1f; pan = Offset.Zero
                                 }
                             }
                         }
@@ -971,11 +1063,21 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                             }
                         }
                         Text("Overlays", color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((name, preset) in MapDefaults.PRESETS) {
+                                Chip(name.lowercase().replaceFirstChar { it.uppercase() }, Mx.Phosphor, layers == preset) { setLayers(preset) }
+                            }
+                            Chip(if (headingUp) "Heading-up" else "North-up", Mx.Phosphor, headingUp) {
+                                headingUp = !headingUp
+                                mapPrefs.edit().putBoolean("heading_up", headingUp).apply()
+                            }
+                        }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Chip("Wi-Fi $nWifi", C_WIFI, "WIFI" in layers) { toggle("WIFI") }
                             Chip("BLE $nBle", C_BLE, "BLE" in layers) { toggle("BLE") }
                             Chip("Cell $nCell", C_CELL, "CELL" in layers) { toggle("CELL") }
                             Chip("Cameras ${ld?.nCam ?: 0}", C_CAM, "CAM" in layers) { toggle("CAM") }
+                            Chip("LAN ${conns.count { it.source == com.example.secmon.model.Source.LAN && it.endedAt == null }}", C_LAN, "LAN" in layers) { toggle("LAN") }
                             Chip("Places ${ld?.nPoi ?: 0}", C_POI, "POI" in layers) { toggle("POI") }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -983,6 +1085,7 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                             Chip("Buildings ${ld?.nBld ?: 0}", Mx.Dim, "BLD" in layers) { toggle("BLD") }
                             Chip("Roads ${ld?.nRoad ?: 0}", Mx.Phosphor, "ROAD" in layers) { toggle("ROAD") }
                             Chip("Heat", Mx.Amber, "HEAT" in layers) { toggle("HEAT") }
+                            Chip("Grid", Mx.Dim, "GRID" in layers) { toggle("GRID") }
                             Chip(if (dots) "Dots" else "Icons", Mx.Phosphor, true) { dots = !dots }
                         }
                     }
@@ -1001,6 +1104,12 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                 listOn = !listOn; if (listOn) live = Sightings.live()
             }
             MapFab("compass", "Legend and compass key", active = legendOn, help = "map.key") { legendOn = !legendOn }
+            MapFab("plus", "Zoom in", help = "map.zoom") { zoom = (zoom * 1.5f).coerceAtMost(10f) }
+            MapFab("minus", "Zoom out", help = "map.zoom") { zoom = (zoom / 1.5f).coerceAtLeast(0.5f) }
+            MapFab("compass", if (headingUp) "Heading-up on, tap for north-up" else "North-up, tap for heading-up", active = headingUp, help = "map.heading") {
+                headingUp = !headingUp
+                mapPrefs.edit().putBoolean("heading_up", headingUp).apply()
+            }
             MapFab("target", "Recenter map on me", help = "map.center") { pan = Offset.Zero; zoom = 1f; sel = null }
         }
 
@@ -1114,16 +1223,30 @@ fun MapScreen(onBack: () -> Unit, onRequestPermissions: () -> Unit) {
                         for (line in placeLines.take(2)) {
                             Text(line, color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
                         }
-                        Text(Geo.fmtDms(f.lat, f.lon), color = Mx.Dim.copy(alpha = 0.8f), fontSize = 10.sp, maxLines = 1)
+                        Text("MGRS ${Mgrs.format(f.lat, f.lon)}  ·  ${Geo.fmtDms(f.lat, f.lon)}", color = Mx.Dim.copy(alpha = 0.9f), fontSize = 10.sp, maxLines = 1)
                     } else {
                         Text("Waiting for location…", color = Mx.Dim, fontSize = 12.sp)
                     }
-                    Text("$src | ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} rd ${ld?.nCam ?: 0} cam ${ld?.nPoi ?: 0} places", color = Mx.Dim, fontSize = 11.sp, maxLines = 1)
+                    val flaggedN = ests.count { it.flag }
+                    val newN = ests.count { System.currentTimeMillis() - it.first < 600_000L }
+                    Text(
+                        "SIGNALS Wi-Fi $nWifi · BLE $nBle · Cell $nCell · LAN ${conns.count { it.source == com.example.secmon.model.Source.LAN && it.endedAt == null }}  |  flagged $flaggedN · new $newN",
+                        color = if (flaggedN > 0) Mx.Amber else Mx.Dim, fontSize = 11.sp, maxLines = 1
+                    )
+                    Text(
+                        "BASE ${baseMap.label} · tiles ${tileStats.loaded} ok / ${tileStats.failed} failed" +
+                            (if (tileStats.failed > 0 && tileStats.loaded == 0) " (${tileStats.lastError})" else "") +
+                            "  |  OSM $src · ${ld?.nBld ?: 0} bldg ${ld?.nRoad ?: 0} rd ${ld?.nCam ?: 0} cam ${ld?.nPoi ?: 0} places",
+                        color = Mx.Dim, fontSize = 11.sp, maxLines = 1
+                    )
+                    if (baseMap.id == "none") {
+                        Text("Base map is Off: tap the layers button and pick Hybrid or Streets for street/building tiles.", color = Mx.Amber, fontSize = 11.sp)
+                    }
                     fix?.let {
                         if (it.acc > 25f) Text("GPS ±${it.acc.roundToInt()} m is too weak to place sources (needs 25 m or better). Move near a window or outside. Sources still show in the list.", color = Mx.Amber, fontSize = 11.sp)
                     }
                     if (data != null && (ld?.nBld ?: 0) == 0) {
-                        Text("No buildings in the map data. Tap Sync to download again.", color = Mx.Dim, fontSize = 11.sp)
+                        Text("No building footprints in the downloaded map data for this area. Tap Sync to retry; street tiles still show buildings.", color = Mx.Amber, fontSize = 11.sp)
                     }
                     err?.let { Text("Map download failed: $it (showing signals only)", color = Mx.Amber, fontSize = 11.sp) }
                     if (ests.any { !it.located && it.kind == "WIFI" }) {

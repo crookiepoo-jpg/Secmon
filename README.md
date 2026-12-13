@@ -22,11 +22,13 @@ data handling: [`PRIVACY.md`](PRIVACY.md) and [`SECURITY.md`](SECURITY.md)
 - **Radar / Network map** — animated radar of LAN, Wi-Fi and Bluetooth sources; approved
   devices on the inner ring, review/flagged outside. Approvals persist and approved items
   stop costing score, even when they later look risky (the flag stays visible).
-- **Map** — Google-Maps-style hybrid satellite/street view (Esri labels over imagery, no key;
-  Streets/Satellite/Dark/USGS/Google-with-your-key/Off in the layers picker), 100 ft to 6-block
-  range presets, OpenStreetMap street/building/place names, cameras, traffic signals and bus stops,
-  Wi-Fi/BLE/cell sources, heading cone and compass, coordinates + plus code + nearest street,
-  and the BLE close-in tracker (warmer/colder, walk trail).
+- **Map** — tactical street/building map: hybrid satellite + street labels by default (Esri, no key;
+  Google types with your own key), building footprints and road/place names from OpenStreetMap,
+  100 ft to 2-block focus (larger ranges available), pinch and button zoom, heading-up or north-up,
+  coordinate grid with bearing sectors, MGRS grid reference, and every heard signal positioned —
+  Wi-Fi, BLE, cell and LAN devices plus cameras — with bearing/range, uncertainty and
+  flagged/approved state. Layer presets (All / Threats / Infrastructure) and a status readout that
+  explains tile/OpenStreetMap/GPS health instead of showing a blank grid.
 - **Timeline** — every connection by day, approve/end/block, and hash-chained evidence export.
 - **Console** — the same command layer Termux uses (`sec integrity check`, `sec lan scan`,
   `sec vault list`, …), with tier gating and an audit log.

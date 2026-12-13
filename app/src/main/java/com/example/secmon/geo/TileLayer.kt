@@ -49,17 +49,17 @@ object TileLayer {
         Provider(
             "hybrid", "Hybrid", esriImagery,
             "Imagery (c) Esri, Maxar, Earthstar Geographics; labels Esri, HERE, Garmin, (c) OpenStreetMap contributors",
-            19, true, 0.25f, desc = "Satellite with street and place labels. No key needed.", overlays = esriLabels
+            19, true, 0.12f, desc = "Satellite with street and place labels. No key needed.", overlays = esriLabels
         ),
         Provider(
             "estreet", "Streets",
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 19, true, 0.45f,
+            "Esri, HERE, Garmin, (c) OpenStreetMap contributors", 19, true, 0.22f,
             desc = "Classic street map with road names and addresses."
         ),
         Provider(
             "esri", "Satellite", esriImagery,
-            "Imagery (c) Esri, Maxar, Earthstar Geographics", 19, true, 0.35f,
+            "Imagery (c) Esri, Maxar, Earthstar Geographics", 19, true, 0.18f,
             desc = "Aerial photos only, no labels."
         ),
         Provider(
@@ -71,7 +71,7 @@ object TileLayer {
         Provider(
             "usgs", "USGS imagery",
             "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
-            "USGS The National Map (US only)", 18, true, 0.35f,
+            "USGS The National Map (US only)", MapDefaults.USGS_MAX_ZOOM, true, 0.18f,
             desc = "US government aerial imagery, often sharper in rural areas."
         ),
         Provider("gsat", "Google hybrid", "", "Imagery and map data (c) Google", 20, false, 0.3f, true, "satellite",
@@ -84,6 +84,9 @@ object TileLayer {
 
     val base = MutableStateFlow(providers[0])
     val version = MutableStateFlow(0)
+    /** Tile pipeline health for the map status readout: a blank map must explain itself. */
+    data class Stats(val loaded: Int = 0, val failed: Int = 0, val lastError: String = "")
+    val stats = MutableStateFlow(Stats())
 
     private var prefs: SharedPreferences? = null
     private var cacheRoot: File? = null
@@ -103,16 +106,13 @@ object TileLayer {
         cacheRoot = File(ctx.applicationContext.cacheDir, "tiles").apply { mkdirs() }
         // CARTO tiles now need a key and returned watermarked images: drop them and move the choice to Esri dark gray
         cacheRoot?.listFiles()?.filter { it.name.startsWith("carto_") }?.forEach { it.delete() }
-        // No saved choice yet (fresh install or new phone): start on Hybrid so the street map is just there.
-        // A saved choice is always respected, including an explicit Off.
-        val saved = p.getString("base", null)
-        val id = when (saved) {
-            null -> "hybrid"
-            "carto" -> "edark"
-            else -> saved
-        }
-        base.value = providers.firstOrNull { it.id == id && (!it.needsKey || googleKey().isNotEmpty()) }
-            ?: providers.first { it.id == "hybrid" }
+        // Fresh install starts on Hybrid. A pre-v0.46 saved "none" is migrated once: it usually came
+        // from cycling the old Base chip past Off, and silently defeated the street-map default.
+        // After migration an explicit Off choice is respected.
+        val migrated = p.getBoolean("base_migrated_v46", false)
+        val id = MapDefaults.resolveBase(p.getString("base", null), migrated, googleKey().isNotEmpty())
+        base.value = providers.firstOrNull { it.id == id } ?: providers.first { it.id == "hybrid" }
+        p.edit().putBoolean("base_migrated_v46", true).putString("base", base.value.id).apply()
         pruneDisk()
     }
 
@@ -130,26 +130,21 @@ object TileLayer {
     fun setBase(id: String): Provider {
         val p = available().firstOrNull { it.id == id } ?: providers.first { it.id == "hybrid" }
         base.value = p
-        prefs?.edit()?.putString("base", p.id)?.apply()
+        prefs?.edit()?.putString("base", p.id)?.putBoolean("base_migrated_v46", true)?.apply()
         version.value = version.value + 1
         return p
     }
 
     fun status(): String =
         "base: ${base.value.label} (${base.value.id})\nGoogle key: ${if (googleKey().isEmpty()) "not set" else "set"}\n" +
-            "choices: " + providers.joinToString { it.id + if (it.needsKey && googleKey().isEmpty()) " (needs key)" else "" }
+            "tiles loaded ${stats.value.loaded}, failed ${stats.value.failed}" +
+            (if (stats.value.lastError.isNotEmpty()) " (last: ${stats.value.lastError})" else "") + "\nchoices: " + providers.joinToString { it.id + if (it.needsKey && googleKey().isEmpty()) " (needs key)" else "" }
 
     // ---- tile math (web mercator) ----
-    fun lonOf(x: Double, z: Int) = x / (1 shl z) * 360.0 - 180.0
-    fun latOf(y: Double, z: Int): Double {
-        val n = Math.PI - 2.0 * Math.PI * y / (1 shl z)
-        return Math.toDegrees(Math.atan(Math.sinh(n)))
-    }
-    fun tileX(lon: Double, z: Int) = (lon + 180.0) / 360.0 * (1 shl z)
-    fun tileY(lat: Double, z: Int): Double {
-        val r = Math.toRadians(lat)
-        return (1.0 - Math.log(Math.tan(r) + 1.0 / Math.cos(r)) / Math.PI) / 2.0 * (1 shl z)
-    }
+    fun lonOf(x: Double, z: Int) = TileMath.lonOf(x, z)
+    fun latOf(y: Double, z: Int) = TileMath.latOf(y, z)
+    fun tileX(lon: Double, z: Int) = TileMath.tileX(lon, z)
+    fun tileY(lat: Double, z: Int) = TileMath.tileY(lat, z)
 
     // ---- loading ----
     /** Returns the tile if it is in memory, otherwise starts loading it and returns null. */
@@ -168,11 +163,13 @@ object TileLayer {
             try {
                 val bmp = load(cacheId, p, o, z, x, y)
                 synchronized(mem) { mem[key] = bmp }
+                stats.value = stats.value.copy(loaded = stats.value.loaded + 1)
                 failedAt.remove(key)
                 main.removeCallbacks(tick)
                 main.postDelayed(tick, 120L)
             } catch (e: Exception) {
                 failedAt[key] = System.currentTimeMillis()
+                stats.value = stats.value.copy(failed = stats.value.failed + 1, lastError = e.message ?: "tile failed")
                 DebugLog.w("tiles", "$cacheId $z/$x/$y: ${e.message}")
             } finally {
                 pending.remove(key)

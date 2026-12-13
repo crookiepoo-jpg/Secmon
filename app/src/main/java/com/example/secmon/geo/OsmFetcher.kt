@@ -16,10 +16,13 @@ object OsmFetcher {
     class Feature(val kind: String, val sub: String, val name: String, val info: String, val pts: DoubleArray, val addr: String = "")
     class MapData(val features: List<Feature>, val source: String, val lat0: Double, val lon0: Double, val radius: Int)
 
+    // Order matters: the kumi/private.coffee mirrors were returning runtime-error pages in Dec 2026
+    // while overpass-api.de answered (slowly). Main server first, mirrors as fallback.
     private val endpoints = listOf(
+        "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",
-        "https://overpass-api.de/api/interpreter"
+        "https://overpass.nchc.org.tw/api/interpreter"
     )
 
     private fun bbox(lat: Double, lon: Double, r: Int): String {
@@ -28,18 +31,25 @@ object OsmFetcher {
         return "(" + String.format(Locale.US, "%.6f,%.6f,%.6f,%.6f", lat - dLat, lon - dLon, lat + dLat, lon + dLon) + ")"
     }
 
+    /** Essential geometry first: buildings (incl. multipolygon relations), roads, water, parks, rail,
+     *  cameras/towers/signals. Kept lean so a busy Overpass server can answer inside the timeout. */
     private fun query(lat: Double, lon: Double, r: Int): String {
         val a = bbox(lat, lon, r)
-        return "[out:json][timeout:20];(" +
-            "way[\"highway\"]$a;way[\"building\"]$a;way[\"waterway\"]$a;way[\"natural\"=\"water\"]$a;" +
+        return "[out:json][timeout:25];(" +
+            "way[\"building\"]$a;relation[\"building\"]$a;way[\"highway\"]$a;way[\"waterway\"]$a;way[\"natural\"=\"water\"]$a;" +
             "way[\"leisure\"~\"park|garden|pitch|playground|golf_course\"]$a;" +
             "way[\"landuse\"~\"grass|recreation_ground|forest|meadow|basin|reservoir\"]$a;" +
             "way[\"power\"~\"line|minor_line\"]$a;way[\"railway\"~\"rail|tram|light_rail|subway\"]$a;" +
             "node[\"man_made\"~\"surveillance|mast|tower|antenna|communications_tower\"]$a;" +
             "node[\"tower:type\"=\"communication\"]$a;" +
             "node[\"highway\"~\"traffic_signals|bus_stop\"]$a;" +
-            "node[\"amenity\"]$a;node[\"shop\"]$a;node[\"emergency\"]$a;" +
             ");out geom qt;"
+    }
+
+    /** Places are enrichment: fetched separately, merged best-effort, never block buildings/roads. */
+    private fun poiQuery(lat: Double, lon: Double, r: Int): String {
+        val a = bbox(lat, lon, r)
+        return "[out:json][timeout:15];(node[\"amenity\"]$a;node[\"shop\"]$a;node[\"emergency\"]$a;);out geom qt;"
     }
 
     /** Parses a server reply, rejecting error pages and server-side runtime errors so they are never cached. */
@@ -58,7 +68,7 @@ object OsmFetcher {
 
     fun fetch(ctx: Context, lat: Double, lon: Double, r: Int, force: Boolean = false): MapData {
         val dir = File(ctx.cacheDir, "osm").apply { mkdirs() }
-        val key = "v3_${Math.round(lat * 1200)}_${Math.round(lon * 1200)}_$r.json"
+        val key = "v4_${Math.round(lat * 1200)}_${Math.round(lon * 1200)}_$r.json"
         val f = File(dir, key)
         val fresh = !force && f.exists() && System.currentTimeMillis() - f.lastModified() < 7L * 24 * 3600 * 1000
         if (fresh) {
@@ -76,10 +86,9 @@ object OsmFetcher {
                     val t0 = System.currentTimeMillis()
                     var text = post(ep, query(lat, lon, r))
                     var feats = parseChecked(text)
-                    if (feats.none { it.kind == "BUILDING" }) {
-                        // the big query can come back without buildings: ask for them on their own and merge
-                        runCatching {
-                            val t2 = post(ep, "[out:json][timeout:20];way[\"building\"]${bbox(lat, lon, r)};out geom qt;")
+                    runCatching {
+                        // places on their own query: a failure here never costs buildings/roads
+                        val t2 = post(ep, poiQuery(lat, lon, r))
                             val extra = parseChecked(t2)
                             if (extra.isNotEmpty()) {
                                 val j1 = JSONObject(text)
@@ -90,7 +99,6 @@ object OsmFetcher {
                                 text = j1.toString()
                                 feats = parseChecked(text)
                             }
-                        }
                     }
                     f.writeText(text)
                     com.example.secmon.core.PerfAudit.count("map.downloads")
@@ -123,8 +131,8 @@ object OsmFetcher {
             c.requestMethod = "POST"
             c.doOutput = true
             c.connectTimeout = 15_000
-            c.readTimeout = 30_000
-            c.setRequestProperty("User-Agent", "SecMon/0.9 (android security monitor)")
+            c.readTimeout = 45_000
+            c.setRequestProperty("User-Agent", "SecMon/0.46 (android security monitor)")
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             c.outputStream.use { it.write(("data=" + URLEncoder.encode(q, "UTF-8")).toByteArray()) }
             if (c.responseCode != 200) throw IOException("map server answered ${c.responseCode}")
@@ -148,6 +156,23 @@ object OsmFetcher {
             if (e.optString("type") == "node") {
                 val c = classifyNode(tags) ?: continue
                 out.add(Feature(c.first, c.second, name, info, doubleArrayOf(e.optDouble("lat"), e.optDouble("lon")), addr))
+            } else if (e.optString("type") == "relation") {
+                // Multipolygon buildings: each outer member ring is a footprint.
+                val c = classifyWay(tags) ?: continue
+                val members = e.optJSONArray("members") ?: continue
+                for (m in 0 until members.length()) {
+                    val mem = members.optJSONObject(m) ?: continue
+                    if (mem.optString("role") == "inner") continue
+                    val g = mem.optJSONArray("geometry") ?: continue
+                    if (g.length() < 3) continue
+                    val pts = DoubleArray(g.length() * 2)
+                    for (j in 0 until g.length()) {
+                        val pt = g.getJSONObject(j)
+                        pts[2 * j] = pt.getDouble("lat")
+                        pts[2 * j + 1] = pt.getDouble("lon")
+                    }
+                    out.add(Feature(c.first, c.second, name, info, pts, addr))
+                }
             } else {
                 val g = e.optJSONArray("geometry") ?: continue
                 if (g.length() < 2) continue

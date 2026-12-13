@@ -197,6 +197,11 @@ fun ProIcon(kind: String, tint: Color, size: Dp = 24.dp) {
                 drawCircle(tint, s * 0.05f, o(0.2f, y))
                 drawLine(tint, o(0.36f, y), o(0.86f, y), sw, StrokeCap.Round)
             }
+            "plus" -> {
+                drawLine(tint, o(0.5f, 0.22f), o(0.5f, 0.78f), sw, StrokeCap.Round)
+                drawLine(tint, o(0.22f, 0.5f), o(0.78f, 0.5f), sw, StrokeCap.Round)
+            }
+            "minus" -> drawLine(tint, o(0.22f, 0.5f), o(0.78f, 0.5f), sw, StrokeCap.Round)
             else -> drawCircle(tint, s * 0.35f, o(0.5f, 0.5f), style = st)
         }
     }

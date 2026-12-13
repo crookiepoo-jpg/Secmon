@@ -104,7 +104,8 @@ object LocationTracker {
     /** Safe to call repeatedly. Does nothing until location permission is granted. */
     fun start(ctx: Context) {
         if (started) return
-        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        // Approximate (coarse) permission still places the map; requiring fine only left it blank.
+        if (!hasPermission(ctx)) return
         val lm = ctx.getSystemService(LocationManager::class.java) ?: return
         started = true
         mgr = lm

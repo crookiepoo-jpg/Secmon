@@ -4,7 +4,10 @@ import com.example.secmon.core.Help
 import com.example.secmon.core.PatchAge
 import com.example.secmon.forensic.VaultKind
 import com.example.secmon.geo.Geo
+import com.example.secmon.geo.MapDefaults
 import com.example.secmon.geo.MapLabels
+import com.example.secmon.geo.Mgrs
+import com.example.secmon.geo.TileMath
 import com.example.secmon.core.SafeModeLogic
 import com.example.secmon.net.fmtBytes
 import com.example.secmon.net.ip4
@@ -113,7 +116,7 @@ class PureLogicTest {
     }
 
     @Test fun helpTopicsCoverTheMap() {
-        for (id in listOf("map.layers", "map.basemap", "map.labels", "map.compass")) {
+        for (id in listOf("map.layers", "map.basemap", "map.labels", "map.compass", "map.zoom", "map.heading", "map.tactical")) {
             assertTrue("missing help topic $id", Help.topic(id) != null)
         }
     }
@@ -136,5 +139,48 @@ class PureLogicTest {
         for (id in listOf("safe.mode", "safe.checklist", "safe.exit")) {
             assertTrue("missing help topic $id", Help.topic(id) != null)
         }
+    }
+
+    @Test fun mgrsMatchesKnownGridReferences() {
+        // White House, Washington DC
+        assertEquals("18S UJ 23394 07395", Mgrs.format(38.8977, -77.0365))
+        // Equator / prime meridian area
+        assertTrue(Mgrs.format(0.0, 0.0).startsWith("31N AA "))
+        // Southern hemisphere carries the 10,000 km false northing
+        assertTrue(Mgrs.format(-33.8688, 151.2093).startsWith("56H "))
+        assertEquals("polar", Mgrs.format(86.0, 0.0))
+    }
+
+    @Test fun mapDefaultsMigrateStaleOffOnce() {
+        assertEquals("hybrid", MapDefaults.resolveBase(null, false, false))
+        assertEquals("hybrid", MapDefaults.resolveBase("none", false, false))
+        assertEquals("none", MapDefaults.resolveBase("none", true, false))
+        assertEquals("estreet", MapDefaults.resolveBase("estreet", false, false))
+        assertEquals("hybrid", MapDefaults.resolveBase("gsat", true, false))
+        assertEquals("gsat", MapDefaults.resolveBase("gsat", true, true))
+        assertEquals("edark", MapDefaults.resolveBase("carto", false, false))
+    }
+
+    @Test fun layerAndRadiusPersistenceRoundTrips() {
+        val layers = setOf("WIFI", "BLD", "ROAD", "GRID")
+        assertEquals(layers, MapDefaults.decodeLayers(MapDefaults.encodeLayers(layers)))
+        assertEquals(MapDefaults.ALL_LAYERS, MapDefaults.decodeLayers(null))
+        assertEquals(setOf("WIFI"), MapDefaults.decodeLayers("WIFI,BOGUS"))
+        assertEquals(200, MapDefaults.resolveRadius(0))
+        assertEquals(30, MapDefaults.resolveRadius(30))
+        assertEquals(200, MapDefaults.resolveRadius(200))
+        assertTrue("BLD" in MapDefaults.PRESETS.getValue("ALL"))
+        assertTrue("BLD" in MapDefaults.PRESETS.getValue("INFRA"))
+    }
+
+    @Test fun tileMathRoundTrips() {
+        val z = 18
+        val x = TileMath.tileX(-87.629, z)
+        val y = TileMath.tileY(41.878, z)
+        assertEquals(-87.629, TileMath.lonOf(x, z), 0.0001)
+        assertEquals(41.878, TileMath.latOf(y, z), 0.0001)
+        // USGS imagery 404s above z16 (verified live Dec 2026); provider must cap there.
+        assertEquals(16, MapDefaults.USGS_MAX_ZOOM)
+        assertEquals("hybrid", MapDefaults.DEFAULT_BASE)
     }
 }
