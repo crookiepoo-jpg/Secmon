@@ -36,6 +36,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,7 +76,7 @@ fun ProButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
         hap.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
     }
-    val base = modifier.clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.14f))
+    val base = modifier.clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.14f)).semantics { role = Role.Button }
     Text(
         text, color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
         modifier = (if (help != null) base.helpClick(help, go) else base.clickable { go() }).padding(horizontal = 14.dp, vertical = 9.dp)
@@ -80,7 +86,7 @@ fun ProButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 @Composable
 fun ScoreRing(score: Int, color: Color, modifier: Modifier = Modifier.size(150.dp)) {
     val a by animateFloatAsState(score / 100f, tween(900), label = "score")
-    Box(modifier, contentAlignment = Alignment.Center) {
+    Box(modifier.semantics { contentDescription = "Security score $score of 100" }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.minDimension * 0.10f
             val d = size.minDimension - w
@@ -98,7 +104,7 @@ fun ScoreRing(score: Int, color: Color, modifier: Modifier = Modifier.size(150.d
 /** Small line icons drawn with paths, so no icon library is needed. */
 @Composable
 fun ProIcon(kind: String, tint: Color, size: Dp = 24.dp) {
-    Canvas(Modifier.size(size)) {
+    Canvas(Modifier.size(size).clearAndSetSemantics { }) {
         val s = this.size.minDimension
         val sw = s * 0.09f
         val st = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -178,7 +184,7 @@ fun BottomBar(current: String, onSelect: (String) -> Unit) {
                 val sel = current == id
                 val tint = if (sel) Mx.Phosphor else Mx.Dim
                 Column(
-                    Modifier.weight(1f).helpClick("nav.$id") {
+                    Modifier.weight(1f).semantics { role = Role.Tab; selected = sel; contentDescription = "$label tab" }.helpClick("nav.$id") {
                         hap.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(id)
                     }.padding(vertical = 8.dp),

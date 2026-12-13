@@ -62,6 +62,8 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
     val lanRunning by LanScanner.running.collectAsState()
     val lanProgress by LanScanner.progress.collectAsState()
     var sheet by remember { mutableStateOf<String?>(null) }
+    val onboardPrefs = remember { ctx.getSharedPreferences("onboard", android.content.Context.MODE_PRIVATE) }
+    var showWelcome by remember { mutableStateOf(!onboardPrefs.getBoolean("seen_v1", false)) }
 
     val threats = conns.count { it.flagged && !it.approved && it.endedAt == null }
     val active = conns.count { it.endedAt == null }
@@ -91,6 +93,33 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("SecMon", color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (threats > 0) Pill("$threats flagged", Mx.Bad) else Pill("no active threats", Mx.Phosphor)
+            }
+
+            if (showWelcome) {
+                Spacer(Modifier.height(12.dp))
+                ProCard(border = Mx.Phosphor.copy(alpha = 0.5f)) {
+                    Text("Welcome to SecMon", color = Mx.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "SecMon watches this phone and the network around it, and keeps everything on the phone. " +
+                            "The score below is a summary; tap any flagged item to see why. " +
+                            "Wireless listening needs location permission because Android hides Wi-Fi names and Bluetooth results without it — SecMon does not upload your location.",
+                        color = Mx.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)
+                    )
+                    Text(
+                        "Start by turning Wireless on, approve the devices and apps you recognise so they stop costing points, and run the Self test for anything left.",
+                        color = Mx.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)
+                    )
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProButton(if (scanOn) "Wireless is on" else "Turn on Wireless", {
+                            if (!scanOn) { onRequestPermissions(); AppGraph.setScan(activity, true) }
+                        }, help = "home.scan")
+                        ProButton("Self test", { sheet = "test" }, color = Mx.Info, help = "home.test")
+                        ProButton("Got it", {
+                            showWelcome = false
+                            onboardPrefs.edit().putBoolean("seen_v1", true).apply()
+                        }, color = Mx.Dim)
+                    }
+                }
             }
 
             // score
@@ -178,6 +207,18 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
             val recent = conns.sortedByDescending { it.lastSeen }.take(5)
             if (recent.isEmpty()) Text("Nothing yet. Turn on Wireless to start listening.", color = Mx.Dim, fontSize = 13.sp)
             for (c in recent) ActivityRow(c) { onNavigate("timeline") }
+
+            Spacer(Modifier.height(20.dp))
+            val ver = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
+            Text(
+                "SecMon v$ver · offline-first · nothing leaves this phone unless you export or share it. Long-press anything for help.",
+                color = Mx.Dim, fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProButton("Help index", { com.example.secmon.core.Help.indexOpen.value = true }, color = Mx.Dim, help = "home.help")
+                if (!showWelcome) ProButton("Show welcome again", { showWelcome = true }, color = Mx.Dim)
+            }
         }
         Sheet(sheet == "adb", { sheet = null }) { AdbPanel(onClose = { sheet = null }) }
         Sheet(sheet == "case", { sheet = null }) { CasePanel(onClose = { sheet = null }) }

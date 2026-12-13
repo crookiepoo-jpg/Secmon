@@ -39,7 +39,11 @@ object Score {
             used[cat] = so + take
             items.add(Item(text, -take))
         }
+        val patchAccepted = AppGraph.sessions.connections.value.any {
+            it.peer == "patch_older_than_180d" && it.approved
+        }
         for (c in SelfTest.run(ctx, false)) {
+            if (patchAccepted && c.area == "system" && c.name == "security patch") continue
             when (c.s) {
                 SelfTest.S.FAIL -> cost("fail", 36, "${c.area}: ${c.name} failed", 12)
                 SelfTest.S.WARN -> cost("warn", 16, "${c.area}: ${c.name}", 4)

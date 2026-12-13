@@ -92,7 +92,11 @@ fun TimelineScreen() {
         }
 
         if (shown.isEmpty()) {
-            Text("Nothing here yet.", color = Mx.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                if (filter == "all") "Nothing here yet. Connections, approvals and flags land here as SecMon notices them — turn on Wireless on the Home tab to start listening."
+                else "Nothing under \"$filter\" yet. Try \"all\" to see everything SecMon has recorded.",
+                color = Mx.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+            )
         }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var lastDay = ""

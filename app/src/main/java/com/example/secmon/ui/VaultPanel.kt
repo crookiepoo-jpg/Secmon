@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,6 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +74,14 @@ fun VaultPanel(onClose: () -> Unit) {
         }.also { it.isDaemon = true }.start()
     }
 
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) bg("Import") {
+            val item = Vault.importUri(ctx, uri)
+            if (item == null) "Already in the vault, nothing added."
+            else "Imported ${item.name} as ${item.kind}."
+        }
+    }
+
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Vault", color = Mx.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -91,6 +106,17 @@ fun VaultPanel(onClose: () -> Unit) {
             }, color = Mx.Info, help = "vault.verify")
             ProButton("Prune old", { bg("Pruning") { val n = Vault.prune(90, "snapshot") + Vault.prune(90, "crash"); "Removed $n snapshots and crash logs older than 90 days." } }, color = Mx.Amber, help = "vault.prune")
         }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProButton("Import file", { picker.launch(arrayOf("*/*")) }, color = Mx.Info, help = "vault.import")
+            ProButton("Import from Downloads", {
+                bg("Import") {
+                    val (imported, skipped) = Vault.importFromDownloads(ctx)
+                    if (imported == 0 && skipped == 0) "Nothing in Download/SecMon to import."
+                    else "Imported $imported file(s), skipped $skipped already here."
+                }
+            }, color = Mx.Info, help = "vault.import")
+        }
+        Text("Moving from another phone? Export there, copy the files into Download/SecMon here, then Import. Files are re-encrypted under this phone's key.", color = Mx.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         if (msg.isNotEmpty()) Text(msg, color = Mx.Phosphor, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 8.dp))
 
         Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,17 +125,21 @@ fun VaultPanel(onClose: () -> Unit) {
                 val n = if (k == "all") stats.items else (stats.byKind[k] ?: 0)
                 Text(
                     "$k $n", color = if (sel) Color.Black else Mx.Dim, fontSize = 12.sp, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Mx.Phosphor else Mx.Panel).helpClick("vault.panel") { kind = k }.padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Mx.Phosphor else Mx.Panel).semantics { role = Role.Button; selected = sel; contentDescription = "Show $k items, $n" }.helpClick("vault.panel") { kind = k }.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mx.Panel).border(1.dp, Mx.Line, RoundedCornerShape(12.dp)).padding(12.dp)) {
             if (query.isEmpty()) Text("search name, note, case ID or hash", color = Mx.Dim, fontSize = 14.sp)
-            BasicTextField(query, { query = it.take(60) }, textStyle = TextStyle(color = Mx.Text, fontSize = 14.sp), cursorBrush = SolidColor(Mx.Phosphor), modifier = Modifier.fillMaxWidth())
+            BasicTextField(query, { query = it.take(60) }, textStyle = TextStyle(color = Mx.Text, fontSize = 14.sp), cursorBrush = SolidColor(Mx.Phosphor), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search vault by name, note, case ID or hash" })
         }
 
-        if (items.isEmpty()) Text("Nothing saved yet. Open a case and collect, or tap Save snapshot.", color = Mx.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+        if (items.isEmpty()) Text(
+            if (query.isNotBlank() || kind != "all") "No items match. Clear the search or pick another kind."
+            else "Nothing saved yet. Open a case and collect, tap Save snapshot, or Import files from another phone.",
+            color = Mx.Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp)
+        )
         for (item in items) {
             val isOpen = open == item.id
             Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Mx.Panel).helpClick("vault.panel") { open = if (isOpen) null else item.id }.padding(12.dp)) {

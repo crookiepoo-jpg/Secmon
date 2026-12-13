@@ -69,6 +69,24 @@ object SelfTest {
                 if (c.isEmpty()) "" else "Run: sec crash   to read it, sec crash clear to reset")
         }
 
+        step("system", "security patch") {
+            val patch = Build.VERSION.SECURITY_PATCH
+            val age = PatchAge.ageDays(patch)
+            val accepted = AppGraph.sessions.connections.value.any {
+                it.peer == "patch_older_than_180d" && it.approved
+            }
+            when {
+                age == null -> add("system", "security patch", S.INFO, "patch date $patch could not be read")
+                !PatchAge.isStale(patch) ->
+                    add("system", "security patch", S.OK, "$patch, ${PatchAge.describe(age)}")
+                accepted ->
+                    add("system", "security patch", S.INFO, "$patch, ${PatchAge.describe(age)} — risk accepted by you, flag kept visible, no score cost")
+                else ->
+                    add("system", "security patch", S.WARN, "$patch, ${PatchAge.describe(age)}",
+                        "Check Settings > Software update. If it says up to date, support has ended and no patch exists: tap this check for mitigations, or approve the patch_older_than_180d finding to accept the risk.")
+            }
+        }
+
         // permissions
         val miss = missingPermissions(ctx)
         add("permissions", "runtime permissions", if (miss.isEmpty()) S.OK else S.FAIL,
@@ -298,6 +316,18 @@ object SelfTest {
                     live.append(Guard.readLog().takeLast(1800)).append('\n')
                     steps.add("Send the log lines to your developer, then clear it.")
                     cli = "sec crash   /   sec crash clear"
+                }
+                "system/security patch" -> {
+                    why.append("The security patch fixes known holes in Android itself. The older it is, the more published exploits work against this phone. On end-of-life phones the maker stops shipping patches, so there may be nothing to install — then the job is reducing what an exploit could reach.")
+                    live.append("patch: ${Build.VERSION.SECURITY_PATCH}")
+                    PatchAge.ageDays(Build.VERSION.SECURITY_PATCH)?.let { live.append(" (${PatchAge.describe(it)})") }
+                    live.append("\ndevice: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n")
+                    steps.add("Settings > Software update > Download and install. If it says up to date, support has ended; no newer patch exists for this phone.")
+                    steps.add("Keep every app updated through Play (Play Store > profile > Manage apps > Updates) — app and browser fixes still arrive even when the system patch does not.")
+                    steps.add("Turn on the built-in guard: Samsung Settings > Security and privacy > Auto Blocker, and keep Play Protect on.")
+                    steps.add("Keep banking, work and other sensitive accounts off this phone if you can; use a strong screen lock and never install APKs from messages or random sites.")
+                    steps.add("To accept the risk: open the patch_older_than_180d finding on the Console tab and tap [approve]. The flag stays visible, but it stops costing security score. Tap [forget] there to undo.")
+                    cli = "sec integrity check"
                 }
                 "storage/free space" -> {
                     why.append("Map tiles, packet captures and reports need room. Low storage makes saves fail.")

@@ -61,4 +61,5 @@ dependencies {
     // Wireless debugging pairing client (SPAKE2 + TLS 1.3) and the TLS provider it needs for key export
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
+    testImplementation("junit:junit:4.13.2")
 }

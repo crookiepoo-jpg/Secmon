@@ -243,6 +243,79 @@ object Vault {
         } finally { tmp.delete() }
     }
 
+    /** True when this exact content is already catalogued under this name. */
+    fun alreadyHave(sha: String, name: String): Boolean =
+        db().rawQuery("SELECT COUNT(*) FROM items WHERE sha=? AND name=?", arrayOf(sha, name.take(120)))
+            .use { it.moveToFirst(); it.getInt(0) > 0 }
+
+    /**
+     * Imports a plain (decrypted) file into the vault: the other half of [export], and how
+     * exports from another phone come home. The file is re-encrypted under this phone's key;
+     * the source is left untouched. Returns null when the same content is already catalogued
+     * under the same name, so importing twice is harmless.
+     */
+    @Synchronized fun importFile(ctx: Context, src: File, name: String = src.name, kind: String? = null, note: String = "imported"): Item? {
+        init(ctx)
+        if (!src.isFile) throw java.io.FileNotFoundException("no file at ${src.path}")
+        if (src.length() == 0L) throw java.io.IOException("${src.name} is empty, nothing to import")
+        val k = kind?.takeIf { VaultKind.isKnown(it) } ?: VaultKind.infer(name)
+        if (alreadyHave(sha256(src), name)) return null
+        return ingest(ctx, src, k, name, note = note)
+    }
+
+    /** Imports whatever the system file picker handed us (a content:// Uri). */
+    fun importUri(ctx: Context, uri: android.net.Uri, note: String = "imported from file picker"): Item? {
+        init(ctx)
+        var name = "imported-file"
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) name = it.getString(0) ?: name
+        }
+        val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val tmp = File(ctx.cacheDir, "vault-import-$safe")
+        try {
+            val inp = ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("could not open $name")
+            inp.use { i -> tmp.outputStream().buffered().use { o -> i.copyTo(o, 65536) } }
+            return importFile(ctx, tmp, name, note = note)
+        } finally { tmp.delete() }
+    }
+
+    /**
+     * Imports every file sitting in Download/SecMon (where [export] writes) that is not
+     * already catalogued. This is the phone-to-phone path: copy the old phone's exports into
+     * Download/SecMon on the new phone, then import. Returns (imported, skipped).
+     */
+    fun importFromDownloads(ctx: Context): Pair<Int, Int> {
+        init(ctx)
+        var imported = 0; var skipped = 0
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val cols = arrayOf(
+                android.provider.MediaStore.Downloads._ID,
+                android.provider.MediaStore.Downloads.DISPLAY_NAME
+            )
+            val sel = "${android.provider.MediaStore.Downloads.RELATIVE_PATH} LIKE ?"
+            val args = arrayOf("%Download/SecMon%")
+            ctx.contentResolver.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cols, sel, args, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val uri = android.content.ContentUris.withAppendedId(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0)
+                    )
+                    try {
+                        if (importUri(ctx, uri, "imported from Download/SecMon") != null) imported++ else skipped++
+                    } catch (_: Throwable) { skipped++ }
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "SecMon")
+            dir.listFiles()?.filter { it.isFile }?.forEach { f ->
+                try {
+                    if (importFile(ctx, f, note = "imported from Download/SecMon") != null) imported++ else skipped++
+                } catch (_: Throwable) { skipped++ }
+            }
+        }
+        return imported to skipped
+    }
+
     /** Removes a catalog entry; the stored object goes too when no other entry uses it. */
     @Synchronized fun delete(id: Long): Boolean {
         val it = get(id) ?: return false

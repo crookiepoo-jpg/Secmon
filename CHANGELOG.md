@@ -1,5 +1,16 @@
 # SecMon changelog
 
+## 0.44
+Polish pass: the finish competing security apps have, without changing how SecMon works.
+- Vault import: the missing half of export. Home > Vault > Import file (system picker) or Import Download/SecMon brings plain files back in, re-encrypted under this phone's key, kind guessed from the name, duplicates skipped. CLI: `vault import` / `vault import <path>`. This is the phone-to-phone path: export on the old phone, copy to Download/SecMon on the new one, import.
+- First run: a welcome card on Home explains the score, why Wireless needs location permission, and the approve-to-baseline flow, with Turn on Wireless / Run Self test shortcuts. Dismiss with Got it; bring it back from the footer.
+- Security patch: Self test now reports patch age in plain words. On end-of-life phones (no update exists) the dive gives mitigations instead of a dead end, and approving the patch_older_than_180d finding accepts the risk: flag stays visible, score cost stops.
+- Accessibility: buttons and bottom-nav tabs announce their role and selected state, the score ring reads as "Security score N of 100", decorative icons are hidden from screen readers, and the Vault search and kind chips are labelled.
+- Empty states: Console and Timeline say what to do next instead of showing a blank list; Vault distinguishes "nothing saved" from "no matches".
+- About footer on Home: version, offline-first promise, help index and welcome-card shortcuts.
+- Docs: README rewritten to match the real app (it still said "v0.1 scaffold"), new PRIVACY.md data-safety page listing every outbound call, app name/description moved to string resources.
+- Tests: first unit tests (byte helpers, vault kind guessing, patch age, help-topic integrity) run in CI's existing test step; lint/test reports upload on CI failure.
+
 ## 0.43
 - Vault: one private folder the app creates for everything it saves. Items are catalogued (kind, case, size, hash, date), stored once by SHA-256, gzipped when text-like and encrypted with AES-256-GCM under a non-exportable Keystore key. Case artifacts, bundles, reports, evidence exports, daily snapshots (device book, score, connections, self test, crash log) all go there; no plaintext copies are left in the app folder. Home > Vault: browse, search, verify, export to Download/SecMon, delete, prune. CLI: `vault status|list|search|verify|export|snapshot|prune`.
 

@@ -49,6 +49,16 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle lintRelease testReleaseUnitTest assembleRelease bundleRelease --stacktrace
 
+      - name: Upload lint and test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-test-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+
       - name: Verify signature
         if: env.SIGNED == 'true'
         run: |

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SecMon</string>
+    <string name="app_description">Offline-first phone and network security monitor: LAN, Wi-Fi, Bluetooth and app audits, a local-VPN sniffer, signed forensic case files and an encrypted vault. Everything stays on the phone unless you export it.</string>
+</resources>

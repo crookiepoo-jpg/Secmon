@@ -63,12 +63,28 @@ object AppGraph {
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseNoteCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseAcquireCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseVerifyCmd()))
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseBundleCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseSearchCmd())); register(com.example.secmon.cli.Safe(com.example.secmon.cli.CaseCloseCmd()))
             register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultStatusCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultListCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultSearchCmd(ctx)))
-            register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultVerifyCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultExportCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultSnapshotCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultPruneCmd(ctx)))
+            register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultVerifyCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultExportCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultImportCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultSnapshotCmd(ctx))); register(com.example.secmon.cli.Safe(com.example.secmon.cli.VaultPruneCmd(ctx)))
             register(com.example.secmon.cli.Safe(SelfTestCmd(ctx))); register(com.example.secmon.cli.Safe(CrashCmd()))
         }
         consoleSession = sessions.open(Source.IN_APP, "in-app console")
         IntegrityChecker(ctx).run().filter { it.value }.forEach { (k, _) ->
-            sessions.open(if (k.startsWith("adb") || k == "developer_options_on") Source.ADB else Source.ROOT, k, flagReason = k)
+            if (k == "patch_older_than_180d") {
+                val age = com.example.secmon.core.PatchAge.ageDays(android.os.Build.VERSION.SECURITY_PATCH)
+                sessions.open(
+                    Source.ROOT, k,
+                    flagReason = "security patch ${android.os.Build.VERSION.SECURITY_PATCH}" +
+                        (age?.let { ", ${com.example.secmon.core.PatchAge.describe(it)}" } ?: ""),
+                    details = mapOf(
+                        "patch" to android.os.Build.VERSION.SECURITY_PATCH,
+                        "device" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                        "what to do" to "Check Settings > Software update. If it says up to date, the maker has ended support and no newer patch exists. " +
+                            "Keep apps updated through Play, turn on Auto Blocker (Samsung) or Play Protect, keep banking and other sensitive apps off this phone if you can, " +
+                            "and use a strong screen lock. Tap approve to accept this risk: the flag stays visible but stops costing score."
+                    )
+                )
+            } else {
+                sessions.open(if (k.startsWith("adb") || k == "developer_options_on") Source.ADB else Source.ROOT, k, flagReason = k)
+            }
         }
         audit()
         SelfHealer.start(ctx)

@@ -24,8 +24,6 @@ class IntegrityChecker(private val ctx: Context) {
         "patch_older_than_180d" to patchOld()
     )
 
-    private fun patchOld(): Boolean = runCatching {
-        val d = java.time.LocalDate.parse(Build.VERSION.SECURITY_PATCH)
-        d.isBefore(java.time.LocalDate.now().minusDays(180))
-    }.getOrDefault(false)
+    private fun patchOld(): Boolean =
+        com.example.secmon.core.PatchAge.isStale(Build.VERSION.SECURITY_PATCH)
 }

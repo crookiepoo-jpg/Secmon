@@ -252,8 +252,23 @@ fun HomeScreen(onRequestPermissions: () -> Unit, onOpenSniffer: () -> Unit, onOp
                 }
             }
 
-            LazyColumn(Modifier.weight(1f)) {
-                items(shown, key = { it.id }) { ConnRow(it) { selected = it.id } }
+            if (shown.isEmpty()) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp)) {
+                    Text(
+                        if (conns.isEmpty()) "Nothing noticed yet."
+                        else "Nothing matches this filter.",
+                        color = Mx.Phosphor, fontSize = 14.sp
+                    )
+                    Text(
+                        if (conns.isEmpty()) "Turn on [scan] to listen for Wi-Fi, Bluetooth and NFC, run [lan] to find devices on this network, or [audit] to check apps and settings."
+                        else "Pick ALL above, or tap the ACTIVE / APPROVED / ENDED counters again to clear them.",
+                        color = Mx.Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f)) {
+                    items(shown, key = { it.id }) { ConnRow(it) { selected = it.id } }
+                }
             }
 
             if (adbOpen) AdbPanel(onClose = { adbOpen = false })

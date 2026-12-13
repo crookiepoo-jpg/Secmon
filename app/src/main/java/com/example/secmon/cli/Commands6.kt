@@ -63,6 +63,35 @@ class VaultExportCmd(private val ctx: Context) : Command {
     }
 }
 
+/**
+ * `vault import` brings plain files into the vault, re-encrypted under this phone's key.
+ * With no argument it imports everything in Download/SecMon that is not already catalogued
+ * (the phone-to-phone path: copy the old phone's exports there first). With a path it imports
+ * that one file, if the app can read it. Importing the same file twice is harmless.
+ */
+class VaultImportCmd(private val ctx: Context) : Command {
+    override val name = "vault import"
+    override val tier = Tier.NORMAL
+    override fun run(a: Args): CommandResult {
+        Vault.init(ctx)
+        val path = a.positional.joinToString(" ").trim()
+        if (path.isEmpty()) {
+            val (imported, skipped) = Vault.importFromDownloads(ctx)
+            return CommandResult(
+                if (imported == 0 && skipped == 0) "Nothing in Download/SecMon to import. Export from the old phone, copy the files to Download/SecMon here, then run: vault import"
+                else "Imported $imported file(s) from Download/SecMon, skipped $skipped already in the vault."
+            )
+        }
+        val f = java.io.File(path)
+        if (!f.isFile) return CommandResult("No readable file at $path. Put it in Download/SecMon and run plain: vault import")
+        val item = Vault.importFile(ctx, f, note = "imported from $path")
+        return CommandResult(
+            if (item == null) "Already in the vault: ${f.name}"
+            else "Imported #${item.id}  ${item.kind}  ${kb(item.size)}  ${item.name}\nsha256 ${item.sha}"
+        )
+    }
+}
+
 class VaultSnapshotCmd(private val ctx: Context) : Command {
     override val name = "vault snapshot"
     override val tier = Tier.NORMAL
