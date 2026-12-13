@@ -2,8 +2,16 @@ package com.example.secmon.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,24 +45,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.secmon.AppGraph
 import com.example.secmon.core.DeviceBook
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -71,6 +90,12 @@ fun ScanPage(onNavigate: (String) -> Unit) {
                         .helpClick("nav.radar") { mode = id }.padding(horizontal = 14.dp, vertical = 7.dp)
                 )
             }
+            // Street map must be reachable even if the bottom bar ever fails again.
+            Text(
+                "Street map", color = Mx.Phosphor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Phosphor.copy(alpha = 0.16f))
+                    .helpClick("nav.map") { onNavigate("map") }.padding(horizontal = 14.dp, vertical = 7.dp)
+            )
         }
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
             if (mode == "radar") RadarScreen(onNavigate) else NetMapScreen(onNavigate)
@@ -87,8 +112,11 @@ private fun statusColor(e: DeviceBook.Entry, online: Boolean): Color = when {
 }
 
 /**
- * Network map: the router (or this phone) in the middle, devices around it. Approved devices sit on the inner ring and stay
- * there, even when offline (dimmed, dashed link). Unreviewed and flagged devices sit further out.
+ * Network map, GEOINT style: abstract relational layout (rings = trust/grouping,
+ * never physical location) with a toggleable layer stack composited on one canvas —
+ * topology, threat pulse, approval rings, activity heat, historical trails,
+ * segment clusters and an optional radar sweep. Grid coordinates are relative
+ * units from the ring math, not lat/long. The real street map is MapScreen.
  */
 @Composable
 fun NetMapScreen(onNavigate: (String) -> Unit) {
@@ -98,9 +126,19 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
     val net by AppGraph.netWatch.state.collectAsState()
     var kind by remember { mutableStateOf("LAN") }
     var onlyApproved by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selectedKey by remember { mutableStateOf<String?>(null) }
     val measurer = rememberTextMeasurer()
     val hm = SimpleDateFormat("d MMM HH:mm", Locale.US)
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+
+    // Layer stack, persisted. Topology is always on.
+    val layerPrefs = remember { ctx.getSharedPreferences("netmap", Context.MODE_PRIVATE) }
+    var layers by remember { mutableStateOf(NetMapLayerPrefs.decode(layerPrefs.getString("layers", null))) }
+    fun toggleLayer(l: MapLayer) {
+        layers = NetMapLayerPrefs.toggle(layers, l)
+        layerPrefs.edit().putString("layers", NetMapLayerPrefs.encode(layers)).apply()
+    }
 
     val here = DeviceBook.currentNet()
     val live = conns.filter { it.endedAt == null }.associateBy { AppGraph.sessions.keyFor(it) }
@@ -110,7 +148,7 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
     val ordered = pool.sortedWith(
         compareBy<DeviceBook.Entry> { if (it.flagged && !it.approved) 0 else if (it.approved) 1 else 2 }.thenBy { it.label.lowercase() }
     )
-    val shown = ordered.take(48)
+    val shown = ordered.take(NetMapMath.MAX_NODES)
     val hidden = ordered.size - shown.size
 
     // ring layout: inner ring first, so approved devices are closest to the centre
@@ -119,9 +157,9 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
         var idx = 0
         var ring = 0
         while (idx < shown.size) {
-            val cap = 6 + 5 * ring
+            val cap = NetMapMath.ringCapacity(ring)
             val n = min(cap, shown.size - idx)
-            val r = 0.16f + 0.105f * ring
+            val r = NetMapMath.ringRadius(ring)
             val off = (ring * 0.6f)
             for (i in 0 until n) {
                 val e = shown[idx + i]
@@ -135,8 +173,31 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
     val approvedN = pool.count { it.approved }
     val flaggedN = pool.count { it.flagged && !it.approved }
     val reviewN = pool.count { !it.approved && !it.flagged }
+    val onlineN = pool.count { live[it.key] != null }
     val offlineN = pool.count { it.approved && live[it.key] == null }
-    val sel = nodes.firstOrNull { it.e.key == selected }
+    val sel = nodes.firstOrNull { it.e.key == selectedKey }
+
+    // Historical trail events per device, from the Timeline's connection log (no new store).
+    val trailEvents: Map<String, List<Long>> = remember(conns, kind) {
+        val m = HashMap<String, MutableList<Long>>()
+        for (c in conns) {
+            val k = AppGraph.sessions.keyFor(c)
+            val l = m.getOrPut(k) { ArrayList() }
+            l.add(c.startedAt); l.add(c.lastSeen); c.endedAt?.let { l.add(it) }
+        }
+        m.mapValues { (_, v) -> v.distinct().sortedDescending().take(6) }
+    }
+    val trailN = nodes.count { (trailEvents[it.e.key]?.size ?: 0) > 1 }
+    // Segment clusters: bounded groups by subnet / remembered network.
+    val segments: Map<String, List<Node>> = nodes.groupBy { NetMapMath.segmentKey(it.e.source, it.e.ip, it.e.net) }
+        .filterValues { it.size >= 2 }
+
+    val pulse by rememberInfiniteTransition(label = "threat").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "p"
+    )
+    val sweep by rememberInfiniteTransition(label = "sweep").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart), label = "s"
+    )
 
     Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
         Text("Network map", color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -150,61 +211,183 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
                 Text(
                     label, color = if (s) Color.Black else Mx.Dim, fontSize = 12.sp,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(if (s) Mx.Text else Mx.Panel)
-                        .helpClick("nav.radar") { kind = id; selected = null }.padding(horizontal = 12.dp, vertical = 6.dp)
+                        .semantics { role = Role.Tab; selected = s; contentDescription = "$label filter" }
+                        .helpClick("nav.radar") { kind = id; selectedKey = null }.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
             Text(
                 if (onlyApproved) "approved only" else "all", color = if (onlyApproved) Color.Black else Mx.Dim, fontSize = 12.sp,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(if (onlyApproved) Mx.Phosphor else Mx.Panel)
+                    .semantics { role = Role.Checkbox; selected = onlyApproved; contentDescription = "Approved only filter" }
                     .helpClick("nav.radar") { onlyApproved = !onlyApproved }.padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("$approvedN approved", Mx.Phosphor); Pill("$reviewN to review", Mx.Amber)
-            if (flaggedN > 0) Pill("$flaggedN flagged", Mx.Bad)
-            if (offlineN > 0) Pill("$offlineN offline", Mx.Dim)
+
+        // HUD readout bar: tabular counts, every number is data.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).background(Mx.Panel)
+                .border(1.dp, Mx.Line, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            HudStat("NODES", "${pool.size}", Mx.Text)
+            HudStat("ONLINE", "$onlineN", Mx.Info)
+            HudStat("APPR", "$approvedN", Mx.Phosphor)
+            HudStat("REVIEW", "$reviewN", Mx.Amber)
+            HudStat("FLAG", "$flaggedN", if (flaggedN > 0) Mx.Bad else Mx.Dim)
+            HudStat("GRID", sel?.let { NetMapMath.gridRef(it.x, it.y) } ?: "E+00 N+00", Mx.Dim)
         }
 
-        Spacer(Modifier.height(12.dp))
+        // Layer stack toggles with live counts.
+        SectionTitle("Layers")
+        val layerCounts = mapOf(
+            MapLayer.TOPOLOGY to nodes.size, MapLayer.THREAT to flaggedN, MapLayer.APPROVAL to approvedN,
+            MapLayer.ACTIVITY to onlineN, MapLayer.TRAILS to trailN, MapLayer.SEGMENTS to segments.size,
+            MapLayer.SWEEP to -1
+        )
+        for (chunk in MapLayer.entries.chunked(4)) {
+            Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (l in chunk) {
+                    val on = l in layers
+                    val count = layerCounts[l] ?: 0
+                    Text(
+                        l.label + if (count >= 0) " $count" else "",
+                        color = if (on) Mx.Phosphor else Mx.Dim, fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .background(if (on) Mx.Phosphor.copy(alpha = 0.14f) else Mx.Panel)
+                            .border(1.dp, if (on) Mx.Phosphor.copy(alpha = 0.5f) else Mx.Line, RoundedCornerShape(8.dp))
+                            .semantics {
+                                role = Role.Checkbox; selected = on
+                                contentDescription = "${l.label} layer" + if (l.alwaysOn) ", always on" else ""
+                            }
+                            .helpClick("netmap.layers") { toggleLayer(l) }
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)).background(Mx.Panel)) {
             Canvas(
-                Modifier.fillMaxSize().pointerInput(nodes.size, kind) {
-                    detectTapGestures { p ->
-                        var best: Node? = null
-                        var bd = 30.dp.toPx()
-                        for (n in nodes) {
-                            val dx = n.x * size.width - p.x
-                            val dy = n.y * size.height - p.y
-                            val d = sqrt(dx * dx + dy * dy)
-                            if (d < bd) { bd = d; best = n }
+                Modifier.fillMaxSize()
+                    .semantics { contentDescription = "Network map canvas, ${nodes.size} devices, $flaggedN flagged, $onlineN online" }
+                    .pointerInput(nodes.size, kind) {
+                        detectTapGestures { p ->
+                            var best: Node? = null
+                            var bd = 30.dp.toPx()
+                            for (n in nodes) {
+                                val dx = n.x * size.width - p.x
+                                val dy = n.y * size.height - p.y
+                                val d = sqrt(dx * dx + dy * dy)
+                                if (d < bd) { bd = d; best = n }
+                            }
+                            selectedKey = best?.e?.key
                         }
-                        selected = best?.e?.key
                     }
-                }
             ) {
                 val c = Offset(size.width / 2f, size.height / 2f)
-                for (i in 0..3) drawCircle(Mx.Line.copy(alpha = 0.5f), size.minDimension * (0.16f + 0.105f * i), c, style = Stroke(1.dp.toPx()))
                 val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
+                val fineDash = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))
+
+                // Fine relative grid + coordinate ticks (abstract units, centre 0, edge ±50).
+                val gridCol = Mx.Line.copy(alpha = 0.35f)
+                for (i in 1..9) {
+                    val f = i / 10f
+                    drawLine(gridCol, Offset(size.width * f, 0f), Offset(size.width * f, size.height), 0.5.dp.toPx())
+                    drawLine(gridCol, Offset(0f, size.height * f), Offset(size.width, size.height * f), 0.5.dp.toPx())
+                }
+                for ((label, fx, fy) in listOf(
+                    Triple("E-50", 0.01f, 0.505f), Triple("E+50", 0.93f, 0.505f),
+                    Triple("N+50", 0.505f, 0.015f), Triple("N-50", 0.505f, 0.965f)
+                )) {
+                    val t = measurer.measure(label, TextStyle(color = Mx.Dim.copy(alpha = 0.7f), fontSize = 8.sp, fontFamily = FontFamily.Monospace))
+                    drawText(t, topLeft = Offset(size.width * fx, size.height * fy))
+                }
+
+                // Segment clusters under everything else.
+                if (MapLayer.SEGMENTS in layers) {
+                    for ((name, members) in segments) {
+                        val cx = members.map { it.x }.average().toFloat() * size.width
+                        val cy = members.map { it.y }.average().toFloat() * size.height
+                        var r = 26.dp.toPx()
+                        for (m in members) {
+                            val dx = m.x * size.width - cx; val dy = m.y * size.height - cy
+                            r = max(r, sqrt(dx * dx + dy * dy) + 18.dp.toPx())
+                        }
+                        drawCircle(Mx.Info.copy(alpha = 0.05f), r, Offset(cx, cy))
+                        drawCircle(Mx.Info.copy(alpha = 0.35f), r, Offset(cx, cy), style = Stroke(1.dp.toPx(), pathEffect = fineDash))
+                        val t = measurer.measure(name.take(18), TextStyle(color = Mx.Info.copy(alpha = 0.8f), fontSize = 8.sp, fontFamily = FontFamily.Monospace))
+                        drawText(t, topLeft = Offset((cx - t.size.width / 2f).coerceIn(2f, size.width - t.size.width - 2f), (cy - r - 12.dp.toPx()).coerceAtLeast(2f)))
+                    }
+                }
+
+                // Topology: ring guides + spokes.
+                for (i in 0..3) drawCircle(Mx.Line.copy(alpha = 0.5f), size.minDimension * NetMapMath.ringRadius(i), c, style = Stroke(1.dp.toPx()))
                 for (n in nodes) {
                     val col = statusColor(n.e, n.online)
                     drawLine(col.copy(alpha = if (n.online) 0.55f else 0.3f), c, Offset(n.x * size.width, n.y * size.height), 1.5.dp.toPx(), pathEffect = if (n.online) null else dash)
                 }
+
+                // Historical trails: fading event ticks along each spoke.
+                if (MapLayer.TRAILS in layers) {
+                    for (n in nodes) {
+                        val events = trailEvents[n.e.key] ?: continue
+                        if (events.size < 2) continue
+                        val q = Offset(n.x * size.width, n.y * size.height)
+                        for (ev in events) {
+                            val f = NetMapMath.trailFraction(ev, now)
+                            val p = Offset(c.x + (q.x - c.x) * f, c.y + (q.y - c.y) * f)
+                            drawCircle(Mx.Dim.copy(alpha = NetMapMath.trailAlpha(ev, now) * 0.8f), 2.5.dp.toPx(), p)
+                        }
+                    }
+                }
+
+                // Radar sweep scan mode over the same layout.
+                if (MapLayer.SWEEP in layers) {
+                    val rad = size.minDimension / 2f * 0.96f
+                    drawArc(
+                        color = Mx.Phosphor.copy(alpha = 0.10f), startAngle = sweep - 42f, sweepAngle = 42f, useCenter = true,
+                        topLeft = Offset(c.x - rad, c.y - rad), size = Size(rad * 2f, rad * 2f)
+                    )
+                    val rr = sweep * PI.toFloat() / 180f
+                    drawLine(Mx.Phosphor.copy(alpha = 0.6f), c, Offset(c.x + cos(rr) * rad, c.y + sin(rr) * rad), 1.5.dp.toPx())
+                }
+
                 // hub
                 drawCircle(Mx.Info.copy(alpha = 0.2f), 26.dp.toPx(), c)
                 drawCircle(Mx.Info, 14.dp.toPx(), c)
                 val hubLabel = if (kind == "LAN") "router" else "this phone"
                 val hl = measurer.measure(hubLabel, TextStyle(color = Mx.Text, fontSize = 10.sp))
                 drawText(hl, topLeft = Offset(c.x - hl.size.width / 2f, c.y + 30.dp.toPx()))
+
                 for (n in nodes) {
                     val col = statusColor(n.e, n.online)
                     val q = Offset(n.x * size.width, n.y * size.height)
-                    if (n.e.flagged && !n.e.approved) drawCircle(col.copy(alpha = 0.25f), 17.dp.toPx(), q)
-                    if (n.e.key == selected) drawCircle(Mx.Text, 14.dp.toPx(), q, style = Stroke(1.5.dp.toPx()))
+                    // Activity heat halo, decaying with last-seen age.
+                    if (MapLayer.ACTIVITY in layers) {
+                        val heat = NetMapMath.heat(n.e.last, now, n.online)
+                        if (heat > 0.03f) drawCircle(col.copy(alpha = 0.05f + 0.16f * heat), (10f + 14f * heat).dp.toPx(), q)
+                    }
+                    // Threat pulse: flagged devices breathe red, review devices amber.
+                    if (MapLayer.THREAT in layers && !n.e.approved) {
+                        val threat = n.e.flagged
+                        val base = if (threat) Mx.Bad else Mx.Amber
+                        val pr = (12f + 10f * pulse).dp.toPx()
+                        drawCircle(base.copy(alpha = (if (threat) 0.35f else 0.16f) * (1f - pulse)), pr, q, style = Stroke(1.5.dp.toPx()))
+                        if (threat) drawCircle(base.copy(alpha = 0.22f), 17.dp.toPx(), q)
+                    }
+                    if (n.e.key == selectedKey) drawCircle(Mx.Text, 15.dp.toPx(), q, style = Stroke(1.5.dp.toPx()))
+                    // Approval symbology: approved solid, unapproved dashed outer ring.
+                    if (MapLayer.APPROVAL in layers) {
+                        if (n.e.approved) drawCircle(Mx.Phosphor.copy(alpha = 0.7f), 11.dp.toPx(), q, style = Stroke(1.dp.toPx()))
+                        else drawCircle(col.copy(alpha = 0.8f), 11.dp.toPx(), q, style = Stroke(1.dp.toPx(), pathEffect = fineDash))
+                    }
                     if (n.e.approved || n.e.flagged) drawCircle(col, 8.dp.toPx(), q) else drawCircle(col, 8.dp.toPx(), q, style = Stroke(2.dp.toPx()))
                     if (n.e.gateway) drawCircle(Mx.Info, 3.dp.toPx(), q)
-                    if (n.e.approved || n.e.key == selected || nodes.size <= 14) {
+                    if (n.e.approved || n.e.key == selectedKey || nodes.size <= 14) {
                         val t = measurer.measure(n.e.label.take(14), TextStyle(color = if (n.online) Mx.Text else Mx.Dim, fontSize = 9.sp))
-                        drawText(t, topLeft = Offset((q.x - t.size.width / 2f).coerceIn(2f, size.width - t.size.width - 2f), q.y + 11.dp.toPx()))
+                        drawText(t, topLeft = Offset((q.x - t.size.width / 2f).coerceIn(2f, size.width - t.size.width - 2f), q.y + 13.dp.toPx()))
                     }
                 }
             }
@@ -216,9 +399,13 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
         if (hidden > 0) Text("+$hidden more not drawn. Use approved only to narrow the map.", color = Mx.Dim, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("filled = approved", color = Mx.Phosphor, fontSize = 11.sp)
-            Text("ring = review", color = Mx.Amber, fontSize = 11.sp)
-            Text("red = flagged", color = Mx.Bad, fontSize = 11.sp)
-            Text("dashed = offline", color = Mx.Dim, fontSize = 11.sp)
+            Text("dashed ring = unapproved", color = Mx.Amber, fontSize = 11.sp)
+            Text("pulse = flagged", color = Mx.Bad, fontSize = 11.sp)
+        }
+        Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("halo = recent activity", color = Mx.Dim, fontSize = 11.sp)
+            Text("ticks = history", color = Mx.Dim, fontSize = 11.sp)
+            Text("dashed link = offline", color = Mx.Dim, fontSize = 11.sp)
         }
 
         if (sel != null) {
@@ -229,6 +416,10 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
                     Text(e.label, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Pill(if (e.approved) "approved" else if (e.flagged) "flagged" else "review", statusColor(e, true))
                 }
+                Text(
+                    "${NetMapMath.gridRef(sel.x, sel.y)}  seg ${NetMapMath.segmentKey(e.source, e.ip, e.net)}  heat ${(NetMapMath.heat(e.last, now, sel.online) * 100).toInt()}%  seen ${NetMapMath.ageLabel(e.last, now)} ago  events ${trailEvents[e.key]?.size ?: 0}",
+                    color = Mx.Dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 3.dp)
+                )
                 if (e.ip.isNotEmpty()) Text("ip ${e.ip}", color = Mx.Dim, fontSize = 12.sp)
                 if (e.role.isNotEmpty()) Text(e.role, color = Mx.Dim, fontSize = 12.sp)
                 if (e.ports.isNotEmpty()) Text("open ports: ${e.ports}", color = Mx.Dim, fontSize = 12.sp)
@@ -251,7 +442,7 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
         for (e in ordered.take(60)) {
             val on = live[e.key] != null
             Row(
-                Modifier.fillMaxWidth().helpClick("nav.radar") { selected = e.key }.padding(vertical = 7.dp),
+                Modifier.fillMaxWidth().helpClick("nav.radar") { selectedKey = e.key }.padding(vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(9.dp).clip(RoundedCornerShape(50)).background(statusColor(e, on)))
@@ -263,5 +454,13 @@ fun NetMapScreen(onNavigate: (String) -> Unit) {
                 Pill(if (e.approved) (if (on) "approved" else "approved, offline") else if (e.flagged) "flagged" else "review", statusColor(e, true))
             }
         }
+    }
+}
+
+@Composable
+private fun HudStat(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
+        Text(label, color = Mx.Dim, fontSize = 8.sp, letterSpacing = 1.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
     }
 }

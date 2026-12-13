@@ -1,5 +1,17 @@
 # SecMon changelog
 
+## 0.48
+Network map modernized into a GEOINT-style layer display. The tactical street map is unchanged.
+- Layer stack on one canvas, toggles persisted with live counts: Topology (always on, the existing ring layout), Threat (flagged devices pulse red, review amber), Approval (solid ring = approved, dashed = unapproved), Activity (halo brightness decays with last-seen age, 10-minute half-life), Trails (fading history ticks along each link, from the Timeline connection log), Segments (dashed bounds grouping devices by subnet/network), Sweep (radar scan mode over the same layout; the Radar view remains one chip away).
+- Intelligence-console chrome, restrained: fine relative grid with E/N coordinate ticks (abstract units from the ring math, centre E+00 N+00 — position means trust and grouping, never physical location), tabular HUD bar (nodes / online / approved / review / flagged / selected grid ref), selected-device readout with segment, heat %, last-seen age and event count, strict legend. Red is threat only, amber is warning only.
+- No new data sources, stores or permissions: DeviceBook, SessionManager/Timeline and LanScanner only. Filters (LAN/Bluetooth/Wi-Fi, approved-only), approve/un-approve/copy-IP actions and the device list are unchanged. Layer/heat/trail/grid math is pure Kotlin with unit tests.
+
+## 0.47
+Navigation fix: the bottom bar (and with it the Map tab) is back.
+- Root cause: the bar was hidden whenever the keyboard was up, judged by WindowInsets.isImeVisible. On 3-button-nav phones like the Galaxy A42 the IME inset includes the navigation-bar height even with the keyboard closed, so it read "keyboard up" permanently and the bar never appeared. The bar is now always shown except on full-screen pages (map/sniffer/log); the keyboard overlays it.
+- Proper edge-to-edge: screens pad for the status bar, the bottom bar pads for the navigation bar, and the bar is taller with a brighter divider so it cannot be missed or clipped.
+- Street map no longer depends on one button: a prominent Street map card on Home (under Safe Mode) and a Street map chip beside Network map / Radar both open the tactical street map, in addition to the Map tab.
+
 ## 0.46
 Tactical map: street + building overlay fixed and made the centre of the map.
 - Root causes fixed: a pre-0.45 saved base-map "Off" no longer silently defeats the Hybrid street default (migrated once, explicit Off still respected after); OpenStreetMap downloads now try the main Overpass server first (the fast mirrors were returning error pages), use a leaner buildings/roads-first query with places merged separately, longer timeouts, and multipolygon building relations; building footprints are filled and outlined to read over satellite/streets instead of a faint tint; approximate location permission now places the map; USGS imagery capped at its real max zoom.

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -207,14 +208,14 @@ fun ProIcon(kind: String, tint: Color, size: Dp = 24.dp) {
     }
 }
 
-/** Bottom navigation. Hidden by the caller while the keyboard is up or on full-screen pages. */
+/** Bottom navigation. Hidden by the caller only on full-screen pages (map/sniffer/log). */
 @Composable
 fun BottomBar(current: String, onSelect: (String) -> Unit) {
     val tabs = listOf("dash" to "Home", "radar" to "Radar", "map" to "Map", "timeline" to "Timeline", "home" to "Console")
     val hap = LocalHapticFeedback.current
     Column(Modifier.fillMaxWidth().background(Mx.Panel).navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Mx.Line))
-        Row(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Mx.Phosphor.copy(alpha = 0.35f)))
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
             for ((id, label) in tabs) {
                 val sel = current == id
                 val tint = if (sel) Mx.Phosphor else Mx.Dim

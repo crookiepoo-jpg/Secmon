@@ -9,6 +9,9 @@ import com.example.secmon.geo.MapLabels
 import com.example.secmon.geo.Mgrs
 import com.example.secmon.geo.TileMath
 import com.example.secmon.core.SafeModeLogic
+import com.example.secmon.ui.MapLayer
+import com.example.secmon.ui.NetMapLayerPrefs
+import com.example.secmon.ui.NetMapMath
 import com.example.secmon.net.fmtBytes
 import com.example.secmon.net.ip4
 import com.example.secmon.net.putU16
@@ -182,5 +185,60 @@ class PureLogicTest {
         // USGS imagery 404s above z16 (verified live Dec 2026); provider must cap there.
         assertEquals(16, MapDefaults.USGS_MAX_ZOOM)
         assertEquals("hybrid", MapDefaults.DEFAULT_BASE)
+    }
+
+    @Test fun netMapRingLayoutConstants() {
+        assertEquals(0.16f, NetMapMath.ringRadius(0), 0.0001f)
+        assertEquals(0.265f, NetMapMath.ringRadius(1), 0.0001f)
+        assertEquals(6, NetMapMath.ringCapacity(0))
+        assertEquals(11, NetMapMath.ringCapacity(1))
+        assertEquals(48, NetMapMath.MAX_NODES)
+    }
+
+    @Test fun netMapGridRefIsRelativeUnits() {
+        assertEquals("E+00 N+00", NetMapMath.gridRef(0.5f, 0.5f))
+        assertEquals("E+50 N+50", NetMapMath.gridRef(1f, 0f))
+        assertEquals("E-50 N-50", NetMapMath.gridRef(0f, 1f))
+        assertEquals("E+16 N-11", NetMapMath.gridRef(0.66f, 0.61f))
+    }
+
+    @Test fun netMapHeatDecaysWithHalfLife() {
+        val now = 1_000_000_000L
+        assertEquals(1f, NetMapMath.heat(now - 3_600_000L, now, online = true), 0.0001f)
+        assertEquals(1f, NetMapMath.heat(now, now, online = false), 0.0001f)
+        assertEquals(0.5f, NetMapMath.heat(now - 600_000L, now, online = false), 0.001f)
+        assertEquals(0.25f, NetMapMath.heat(now - 1_200_000L, now, online = false), 0.001f)
+        assertTrue(NetMapMath.heat(now - 86_400_000L, now, online = false) < 0.01f)
+    }
+
+    @Test fun netMapTrailMath() {
+        val now = 1_000_000_000L
+        assertEquals(1f, NetMapMath.trailAlpha(now, now), 0.001f)
+        assertTrue(NetMapMath.trailAlpha(now - 86_400_000L, now) < NetMapMath.trailAlpha(now - 3_600_000L, now))
+        assertEquals(1f, NetMapMath.trailFraction(now, now), 0.001f)
+        assertTrue(NetMapMath.trailFraction(now - 86_400_000L, now) < 0.4f)
+        assertTrue(NetMapMath.trailFraction(now - 30L * 86_400_000L, now) >= 0.25f)
+    }
+
+    @Test fun netMapSegmentKeys() {
+        assertEquals("192.168.4.0/24", NetMapMath.segmentKey("LAN", "192.168.4.23", "Henson|192.168.4.1"))
+        assertEquals("Henson", NetMapMath.segmentKey("LAN", "", "Henson|192.168.4.1"))
+        assertEquals("BLE", NetMapMath.segmentKey("BLE", "", ""))
+        assertEquals("now", NetMapMath.ageLabel(1000L, 30_000L))
+        assertEquals("4m", NetMapMath.ageLabel(0L, 240_000L))
+        assertEquals("3h", NetMapMath.ageLabel(0L, 3L * 3_600_000L))
+        assertEquals("2d", NetMapMath.ageLabel(0L, 2L * 86_400_000L))
+    }
+
+    @Test fun netMapLayerPrefsRoundTrip() {
+        val sel = setOf(MapLayer.THREAT, MapLayer.SWEEP)
+        assertEquals(sel + MapLayer.TOPOLOGY, NetMapLayerPrefs.decode(NetMapLayerPrefs.encode(sel)))
+        assertEquals(MapLayer.DEFAULTS, NetMapLayerPrefs.decode(null))
+        assertEquals(MapLayer.DEFAULTS, NetMapLayerPrefs.decode("bogus"))
+        assertEquals(setOf(MapLayer.TOPOLOGY, MapLayer.THREAT), NetMapLayerPrefs.decode("threat"))
+        // Topology cannot be toggled off; others flip.
+        assertTrue(MapLayer.TOPOLOGY in NetMapLayerPrefs.toggle(MapLayer.DEFAULTS, MapLayer.TOPOLOGY))
+        assertFalse(MapLayer.THREAT in NetMapLayerPrefs.toggle(MapLayer.DEFAULTS, MapLayer.THREAT))
+        assertTrue(MapLayer.SWEEP in NetMapLayerPrefs.toggle(MapLayer.DEFAULTS, MapLayer.SWEEP))
     }
 }

@@ -119,6 +119,23 @@ fun DashboardScreen(onNavigate: (String) -> Unit, onRequestPermissions: () -> Un
                 elapsed = if (safe.active) SafeModeLogic.fmtElapsed((if (safeTick > 0) safeTick else System.currentTimeMillis()) - safe.sinceMs) else "",
                 onClick = { sheet = "safe" }
             )
+            // Street map: prominent entry that does not depend on the bottom bar.
+            Spacer(Modifier.height(10.dp))
+            ProCard(border = Mx.Phosphor.copy(alpha = 0.55f)) {
+                Row(
+                    Modifier.fillMaxWidth().helpClick("nav.map") { onNavigate("map") },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ProIcon("map", Mx.Phosphor, 30.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Street map", color = Mx.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Tactical streets + buildings, 100 ft to 2 blocks, every signal positioned", color = Mx.Dim, fontSize = 12.sp)
+                    }
+                    Text("Open", color = Mx.Phosphor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
             if (!safe.active && !suggestDismissed && SafeModeLogic.shouldSuggest(net.verdict, threats)) {
                 Spacer(Modifier.height(8.dp))
                 ProCard(border = Mx.Amber.copy(alpha = 0.6f)) {

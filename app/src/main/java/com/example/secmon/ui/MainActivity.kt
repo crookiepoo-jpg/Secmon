@@ -7,11 +7,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -56,9 +55,10 @@ class MainActivity : ComponentActivity() {
         startService(Intent(this, SnifferVpnService::class.java).setAction(SnifferVpnService.ACTION_STOP))
     }
 
-    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Edge-to-edge: screens pad for status bars, BottomBar pads for the nav bar.
+        enableEdgeToEdge()
         AppGraph.init(applicationContext)
         com.example.secmon.core.DeviceBook.start(applicationContext)
         com.example.secmon.forensic.Forensics.start(applicationContext)
@@ -71,11 +71,15 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.SideEffect { com.example.secmon.core.PerfAudit.screen = page }
                 val perms = { permLauncher.launch(AppGraph.scanner.neededPermissions()) }
                 val full = page == "map" || page == "sniffer" || page == "log"
-                val imeUp = WindowInsets.isImeVisible
+                // NOTE: do NOT gate the bottom bar on WindowInsets.isImeVisible. On
+                // 3-button-nav devices (e.g. Galaxy A42) the IME inset bottom includes
+                // the navigation-bar height even with the keyboard closed, so
+                // isImeVisible stays true forever and the bar never appears, making
+                // the Map tab unreachable. The bar stays up; the keyboard overlays it.
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(com.example.secmon.ui.Mx.Bg)) {
                     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
                         androidx.compose.foundation.layout.Box(
-                            if (!full && !imeUp) Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars) else Modifier.weight(1f)
+                            if (!full) Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars) else Modifier.weight(1f)
                         ) {
                             androidx.compose.animation.Crossfade(page, label = "page") { p ->
                                 when (p) {
@@ -94,7 +98,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        if (!full && !imeUp) BottomBar(page) { page = it }
+                        if (!full) BottomBar(page) { page = it }
                     }
                 com.example.secmon.ui.HelpOverlay()
                 }

@@ -21,7 +21,12 @@ data handling: [`PRIVACY.md`](PRIVACY.md) and [`SECURITY.md`](SECURITY.md)
   hold-to-confirm with optional restore. Not Android's diagnostic Safe Mode.
 - **Radar / Network map** — animated radar of LAN, Wi-Fi and Bluetooth sources; approved
   devices on the inner ring, review/flagged outside. Approvals persist and approved items
-  stop costing score, even when they later look risky (the flag stays visible).
+  stop costing score, even when they later look risky (the flag stays visible). The network
+  map is an abstract GEOINT-style display (position = trust/grouping, never physical
+  location) with a persisted layer stack — topology, threat pulse, approval rings, activity
+  heat, historical trails, segment clusters, radar sweep — plus a tabular HUD readout and
+  relative grid references. No location data is used on that screen; the real street map
+  is the Map tab below.
 - **Map** — tactical street/building map: hybrid satellite + street labels by default (Esri, no key;
   Google types with your own key), building footprints and road/place names from OpenStreetMap,
   100 ft to 2-block focus (larger ranges available), pinch and button zoom, heading-up or north-up,
